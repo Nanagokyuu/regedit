@@ -88,8 +88,13 @@ fi
 
 # ---------- 公证（可选） ----------
 if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    # notarytool 只接受 .zip / .pkg / .dmg，先打包临时 zip 提交，
+    # 成功后把票据 staple 回 .app，再基于已公证的 .app 生成 .dmg
+    NOTARY_ZIP="${APP_NAME}-notary-submission.zip"
+    ditto -c -k --keepParent "${BUNDLE}" "${NOTARY_ZIP}"
     echo "正在提交公证（${NOTARY_PROFILE}）..."
-    xcrun notarytool submit "${BUNDLE}" --keychain-profile "${NOTARY_PROFILE}" --wait
+    xcrun notarytool submit "${NOTARY_ZIP}" --keychain-profile "${NOTARY_PROFILE}" --wait
+    rm -f "${NOTARY_ZIP}"
     xcrun stapler staple "${BUNDLE}"
     echo "公证完成并已附加票据"
 else
