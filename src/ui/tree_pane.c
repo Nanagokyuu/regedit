@@ -1,6 +1,7 @@
 #include "ui/tree_pane.h"
 #include "core/scanner.h"
 #include "core/roots.h"
+#include "ui/native.h"
 
 enum
 {
@@ -508,11 +509,23 @@ lr_tree_pane_new(void)
     GtkCellRenderer *pix, *txt;
     GtkTreeViewColumn *col;
 
-    /* 图标 */
-    self->icon_folder = load_icon("folder", 16);
-    self->icon_config = load_icon("text-x-generic", 16);
-    self->icon_other = load_icon("text-x-generic", 16);
-    self->icon_computer = load_icon("computer", 16);
+    /* 图标：优先 macOS 原生系统图标（与 Finder 一致的蓝色文件夹等），
+     * 主题图标作回退 */
+    self->icon_folder = lr_native_folder_icon(16);
+    if (self->icon_folder == NULL)
+        self->icon_folder = load_icon("folder", 16);
+    self->icon_config = lr_native_document_icon(16);
+    if (self->icon_config == NULL)
+        self->icon_config = load_icon("text-x-generic", 16);
+    self->icon_other = self->icon_config != NULL
+                           ? g_object_ref(self->icon_config)
+                           : NULL;
+    self->icon_computer = lr_native_computer_icon(16);
+    if (self->icon_computer == NULL)
+        self->icon_computer = load_icon("computer", 16);
+
+    if (self->icon_folder == NULL)
+        g_warning("无法加载 macOS 原生文件夹图标");
 
     self->widget = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(self->widget),
