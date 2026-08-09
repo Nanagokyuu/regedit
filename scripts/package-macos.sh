@@ -1,9 +1,19 @@
 #!/bin/bash
-# package-macos.sh —— 将 macos-regedit 打包为 macOS .app 包
+# package-macos.sh —— 打包 macos-regedit 为 .app 与 .dmg，可选 Developer ID 签名 + 公证
 #
 # 用法：
-#   ./scripts/package-macos.sh             # 使用 builddir 中的产物
-#   ./scripts/package-macos.sh <builddir>  # 指定构建目录
+#   ./scripts/package-macos.sh [builddir]
+#
+# 环境变量（可选）：
+#   DEVELOPER_ID    签名身份（如 "Developer ID Application: 名字 (TEAMID)"）。
+#                   默认自动从钥匙串查找 "Developer ID Application" 证书；
+#                   找不到则退回 ad-hoc 签名（对外分发会有 Gatekeeper 警告）。
+#   NOTARY_PROFILE  notarytool 钥匙串凭据 profile 名。设置后自动提交公证并附加票据。
+#
+# 首次公证前需先存储凭据（一次性，凭据仅存本机钥匙串）：
+#   xcrun notarytool store-credentials "AC_PASSWORD" \
+#       --apple-id 你的AppleID --team-id 你的TeamID \
+#       --password 你的App专用密码
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -13,6 +23,7 @@ VERSION="0.1.0"
 BUILD_DIR="${1:-builddir}"
 BUNDLE="${APP_NAME}.app"
 ICON="icons/AppIcon.icns"
+ENTITLEMENTS="scripts/macos-regedit.entitlements"
 
 BIN="${BUILD_DIR}/${APP_NAME}"
 if [[ ! -x "${BIN}" ]]; then
@@ -59,12 +70,35 @@ cat > "${BUNDLE}/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-codesign --force --deep --sign - "${BUNDLE}" 2>/dev/null || \
-    echo "警告：ad-hoc 签名失败（不影响本地运行）" >&2
+# ---------- 签名 ----------
+DEVELOPER_ID="${DEVELOPER_ID:-}"
+if [[ -z "${DEVELOPER_ID}" ]]; then
+    DEVELOPER_ID=$(security find-identity -v -p codesigning 2>/dev/null \
+        | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
+fi
+
+if [[ -n "${DEVELOPER_ID}" ]]; then
+    codesign --force --options runtime --entitlements "${ENTITLEMENTS}" \
+        --sign "${DEVELOPER_ID}" "${BUNDLE}"
+    echo "已签名（Developer ID，Hardened Runtime）：${DEVELOPER_ID}"
+else
+    codesign --force --sign - "${BUNDLE}"
+    echo "提示：未找到 Developer ID Application 证书，已退回 ad-hoc 签名（对外分发会有 Gatekeeper 警告）"
+fi
+
+# ---------- 公证（可选） ----------
+if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    echo "正在提交公证（${NOTARY_PROFILE}）..."
+    xcrun notarytool submit "${BUNDLE}" --keychain-profile "${NOTARY_PROFILE}" --wait
+    xcrun stapler staple "${BUNDLE}"
+    echo "公证完成并已附加票据"
+else
+    echo "提示：未设置 NOTARY_PROFILE，跳过公证（设置后启动本脚本即可自动公证）"
+fi
 
 echo "已生成 ${BUNDLE}（运行：open ${BUNDLE}）"
 
-# 生成 .dmg（内含 .app 与 Applications 快捷方式，便于拖入 Applications 安装）
+# ---------- .dmg ----------
 DMG="${APP_NAME}-v${VERSION}-macos-arm64.dmg"
 STAGING="dmg-staging-${APP_NAME}"
 rm -rf "${STAGING}"

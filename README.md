@@ -131,14 +131,33 @@ meson compile -C builddir
 ./builddir/macos-regedit testdata/sample.json  # 快速预览 JSON 树形展示
 ```
 
-### 打包为 .app
+### 打包为 .app / .dmg（签名 + 公证）
 
 ```bash
-./scripts/package-macos.sh              # 生成 macos-regedit.app
+./scripts/package-macos.sh              # 生成 macos-regedit.app 与 macos-regedit-v0.1.0-macos-arm64.dmg
 open macos-regedit.app                  # 双击式启动
 ```
 
-> 打包脚本会生成标准的 `.app` 包（Info.plist + 可执行文件 + 图标），并做本地 ad-hoc 签名（Apple Silicon 需要）。运行仍依赖 Homebrew 的 GTK3 运行时。
+> 打包脚本生成标准 `.app` 包（Info.plist + 可执行文件 + 图标）与 `.dmg` 安装映像（内含 Applications 快捷方式），运行仍依赖 Homebrew 的 GTK3 运行时。无 Developer ID 证书时自动退回 ad-hoc 签名（本机可用，对外分发有 Gatekeeper 警告）。
+
+**对外分发（签名 + 公证，消除 Gatekeeper 警告）**：
+
+1. 在 Apple Developer 门户生成 **Developer ID Application** 证书并安装到钥匙串；
+2. 一次性存储公证凭据（仅存本机钥匙串，不外泄密码）：
+
+   ```bash
+   xcrun notarytool store-credentials "AC_PASSWORD" \
+       --apple-id 你的AppleID --team-id 你的TeamID \
+       --password 你的App专用密码
+   ```
+
+3. 设置环境变量后重跑打包脚本，自动完成签名 + 公证 + 附加票据：
+
+   ```bash
+   NOTARY_PROFILE=AC_PASSWORD ./scripts/package-macos.sh
+   ```
+
+> 脚本自动从钥匙串查找 "Developer ID Application" 证书，以 **Hardened Runtime** 签名并注入 `scripts/macos-regedit.entitlements`（关闭库校验，兼容 Homebrew 的 ad-hoc 签名库）；也可用 `DEVELOPER_ID` 环境变量显式指定签名身份。
 
 ### 测试
 
