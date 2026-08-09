@@ -9,6 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP_NAME="macos-regedit"
+VERSION="0.1.0"
 BUILD_DIR="${1:-builddir}"
 BUNDLE="${APP_NAME}.app"
 ICON="icons/AppIcon.icns"
@@ -62,3 +63,16 @@ codesign --force --deep --sign - "${BUNDLE}" 2>/dev/null || \
     echo "警告：ad-hoc 签名失败（不影响本地运行）" >&2
 
 echo "已生成 ${BUNDLE}（运行：open ${BUNDLE}）"
+
+# 生成 .dmg（内含 .app 与 Applications 快捷方式，便于拖入 Applications 安装）
+DMG="${APP_NAME}-v${VERSION}-macos-arm64.dmg"
+STAGING="dmg-staging-${APP_NAME}"
+rm -rf "${STAGING}"
+mkdir -p "${STAGING}"
+cp -R "${BUNDLE}" "${STAGING}/"
+ln -s /Applications "${STAGING}/Applications"
+hdiutil create -volname "${APP_NAME}" -srcfolder "${STAGING}" -ov \
+    -format UDZO "${DMG}" >/dev/null
+rm -rf "${STAGING}"
+
+echo "已生成 ${DMG}（安装：打开后把 ${APP_NAME}.app 拖入 Applications）"
