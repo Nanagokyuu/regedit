@@ -1,4 +1,4 @@
-project('linux-regedit', 'c',
+project('macos-regedit', 'c',
   version: '0.1.0',
   license: 'GPL-3.0-or-later',
   meson_version: '>=0.60',
@@ -25,6 +25,7 @@ endif
 lr_core_sources = files(
   'src/core/value.c',
   'src/core/format.c',
+  'src/core/roots.c',
   'src/core/scanner.c',
   'src/core/parsers/common.c',
   'src/core/parsers/ini.c',
@@ -44,7 +45,7 @@ lr_core = static_library('lr_core', lr_core_sources,
 )
 
 # 主程序
-executable('linux-regedit',
+executable('macos-regedit',
   'src/main.c',
   'src/app.c',
   'src/ui/main_window.c',

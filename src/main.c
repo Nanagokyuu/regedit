@@ -1,7 +1,8 @@
 /*
- * linux-regedit — 程序入口
+ * macos-regedit — 程序入口
  *
- * Linux 版 regedit：以注册表编辑器的交互浏览 /etc 与 ~/.config 的配置文件。
+ * macOS 版 regedit：以注册表编辑器的交互浏览 /etc、~/Library/Preferences
+ * 与 /Library/Preferences 的配置文件。
  */
 #include <gtk/gtk.h>
 #include "app.h"
@@ -11,7 +12,7 @@ int main(int argc, char **argv)
     GtkApplication *app;
     gint status;
 
-    app = gtk_application_new("org.linux-regedit.app",
+    app = gtk_application_new("org.macos-regedit.app",
                               G_APPLICATION_HANDLES_OPEN);
     g_signal_connect(app, "activate", G_CALLBACK(lr_app_activate), NULL);
     g_signal_connect(app, "open", G_CALLBACK(lr_app_open), NULL);

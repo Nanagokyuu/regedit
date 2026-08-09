@@ -6,7 +6,7 @@
 
 struct _LrWindowState
 {
-    gchar *dir;         /* /run/user/<uid>/<app_id> */
+    gchar *dir;         /* 状态目录（~/Library/Application Support/<app_id>） */
     gchar *file;        /* state.ini 路径 */
     gint x, y;          /* 非最大化时的位置 */
     gint w, h;          /* 非最大化时的尺寸 */
@@ -29,13 +29,11 @@ LrWindowState *
 lr_window_state_new(const char *app_id)
 {
     LrWindowState *self = g_new0(LrWindowState, 1);
-    const char *runtime = g_get_user_runtime_dir();
 
-    if (runtime != NULL)
-    {
-        self->dir = g_build_filename(runtime, app_id, NULL);
-        self->file = g_build_filename(self->dir, "state.ini", NULL);
-    }
+    /* macOS 无 XDG_RUNTIME_DIR，状态持久化到用户配置目录
+     * （~/Library/Application Support/macos-regedit） */
+    self->dir = g_build_filename(g_get_user_config_dir(), app_id, NULL);
+    self->file = g_build_filename(self->dir, "state.ini", NULL);
     return self;
 }
 

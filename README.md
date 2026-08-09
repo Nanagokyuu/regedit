@@ -1,37 +1,42 @@
-# linux-regedit
+# macos-regedit
 
-> Linux 版 regedit —— 用 **C + GTK3** 编写，在视觉与交互上模仿 Windows 注册表编辑器（`regedit.exe`）的**系统配置文件浏览器**。
+> **原作者**：[heyManNice](https://github.com/heyManNice) · **原项目**：[heyManNice/regedit](https://github.com/heyManNice/regedit)（Linux 版 regedit，GPLv3）
+> 本项目是该项目的 **macOS 移植版**，继续遵循 **GPLv3** 开源协议（详见 [LICENSE](LICENSE)）。
 
-本项目把 Windows `regedit` 的经典交互「左侧注册表树 + 右侧键值列表」映射到 Linux 世界：
+> macOS 版 regedit —— 用 **C + GTK3**（原生 Quartz 后端）编写，在视觉与交互上模仿 Windows 注册表编辑器（`regedit.exe`）的**系统配置文件浏览器**。
 
-| Windows 概念 | 本项目的映射 |
+本项目把 Windows `regedit` 的经典交互「左侧注册表树 + 右侧键值列表」映射到 macOS 世界：
+
+| Windows 概念 | macOS 映射 |
 | --- | --- |
 | `HKEY_LOCAL_MACHINE`（系统级配置） | `/etc` |
-| `HKEY_CURRENT_USER`（用户级配置） | `~/.config` |
-| `HKEY_SYSTEM_BOOT`（引导目录） | `/boot` |
+| `HKEY_CURRENT_USER`（用户级配置） | `~/Library/Preferences` |
+| `HKEY_SYSTEM_BOOT`（引导/系统偏好） | `/Library/Preferences`（macOS 无 `/boot`，故映射至此） |
 | 注册表树（键/子键） | 文件系统目录树 |
 | 注册表值（名称 / 类型 / 数据） | 解析后的每一条配置项 |
 | 值类型（`REG_DWORD` / `REG_SZ` 等） | `Number` / `String` / `Boolean` |
 | 值的启用/禁用 | 配置项是否被注释（`启用` 列） |
 | — | 配置文件的注释以**备注**列展示 |
 
+> macOS 上系统/应用偏好的主力载体是 **plist 属性列表**（XML 格式），它们会被识别为 XML 并以树形视图呈现——这正是「macOS 的注册表」。
+
 ---
 
 ## ✨ 特性
 
-- 🗂️ **「计算机」根 + 三个根键**：`HKEY_LOCAL_MACHINE`(`/etc`)、`HKEY_CURRENT_USER`(`~/.config`)、`HKEY_SYSTEM_BOOT`(`/boot`)，左侧树懒加载展示目录结构，同级目录以虚线连接。
-- 🔍 **基于内容嗅探的格式识别**：Linux 配置无法仅凭后缀判断，程序读取文件内容猜测格式——`systemd 扩展名 → JSON → XML → apt 嵌套块 → INI 节 → key=value → 关键字-参数 → 未知`；`{` 开头判定为 JSON，`[` 开头需验证为合法 JSON 数组（否则按 INI 节处理）。
+- 🗂️ **「计算机」根 + 三个根键**：`HKEY_LOCAL_MACHINE`(`/etc`)、`HKEY_CURRENT_USER`(`~/Library/Preferences`)、`HKEY_SYSTEM_BOOT`(`/Library/Preferences`)，左侧树懒加载展示目录结构，同级目录以虚线连接。
+- 🔍 **基于内容嗅探的格式识别**：配置无法仅凭后缀判断，程序读取文件内容猜测格式——`systemd 扩展名 → JSON → XML → apt 嵌套块 → INI 节 → key=value → 关键字-参数 → 未知`；`{` 开头判定为 JSON，`[` 开头需验证为合法 JSON 数组（否则按 INI 节处理）。
 - 🧮 **智能类型识别**：自动区分配置值的类型——
   - `Number`（整数 / 浮点 / 十六进制，类比 `REG_DWORD`）
   - `String`（类比 `REG_SZ`）
   - `Boolean`（`true/false`、`yes/no`、`0/1`）
 - ✅ **启用列**：最前显示 `true`/`false`。被注释的配置（如 `#Port 22`）识别为未启用，说明文字注释自动忽略。
 - 💬 **备注列**：每个配置项显示**上方最近的一条注释**，一条注释可说明其下方多个配置项。
-- 📖 **man 说明面板**：选中配置项时，底部面板查询 `man 5 <配置文件>` 并只显示该配置项的说明段落；未选中时面板自动隐藏。
-- � **INI 节可展开**：带分节（`[xxx]`）的格式（INI / systemd unit / Evolution 数据源）将每个节显示为可展开的父行（`[节名]`），点击展开/收起该节下的配置项；无节的格式（键值对等）保持平铺列表。
-- �📝 **文本兜底**：不支持的格式、以及以 shebang（`#!`）开头的脚本，均以纯文本视图打开。
-- 🌲 **JSON 树形视图**：内容以 `{` 开头或验证为合法 JSON 数组的文件按 **JSON** 识别，以可展开的树形列表展示（对象/数组/数字/字符串/布尔/空值类型区分，数组元素带 `[下标]` 索引）。
-- 🚀 **命令行打开文件**：`linux-regedit /path/to/file` 启动后直接定位到该文件并展示（树中自动逐级展开选中）。
+- 📖 **man 说明面板**：选中配置项时，底部面板查询 `man 5 <配置文件>` 并只显示该配置项的说明段落（如 `man 5 ssh_config`）；未选中时面板自动隐藏。
+- 🔷 **INI 节可展开**：带分节（`[xxx]`）的格式（INI / systemd unit 等）将每个节显示为可展开的父行（`[节名]`），点击展开/收起该节下的配置项；无节的格式（键值对等）保持平铺列表。
+- 📝 **文本兜底**：不支持的格式、以及以 shebang（`#!`）开头的脚本，均以纯文本视图打开。
+- 🌲 **JSON / XML 树形视图**：JSON 内容（对象/数组/数字/字符串/布尔/空值类型区分，数组元素带 `[下标]` 索引）与 XML 内容（容器元素可展开，叶子元素为配置项，属性以 `@名` 展示）都以可展开的树形列表展示——**XML plist 即由此呈现**。
+- 🚀 **命令行打开文件**：`macos-regedit /path/to/file` 启动后直接定位到该文件并展示（树中自动逐级展开选中）。
 - 🧹 **目录树过滤**：大于 128KB 的文件、非文本（二进制）文件、空文件夹不在树中显示。
 - 🖱️ **交互细节**：双击目录展开/收起；树节点右键菜单（展开/折叠、复制项名称等）；表格各列可拖拽调节宽度；地址栏实时显示当前路径并可输入路径跳转。
 - 🎨 **regedit 风格界面**：五个菜单（文件 / 编辑 / 查看 / 收藏夹 / 帮助）、地址栏、左右分栏 + 底部说明面板。
@@ -45,18 +50,18 @@
 │ 文件  编辑  查看  收藏夹  帮助                                 │
 ├─────────────────────────────────────────────────────────────────┤
 │ ┌─────────────────────────────────────────────────────────────┐ │
-│ │ /etc/systemd/system/（地址栏：显示/输入路径回车跳转）        │ │
+│ │ /Library/Preferences/（地址栏：显示/输入路径回车跳转）       │ │
 │ └─────────────────────────────────────────────────────────────┘ │
 ├──────────────────────┬──────────────────────────────────────────┤
 │  树视图（左侧）       │  配置项列表（右侧）                      │
 │                      │  ┌──────┬───────────┬──────┬─────────┐ │
 │  计算机              │  │ 启用 │ 名称      │ 类型 │  数据   │ │
 │  ├─ HKEY_LOCAL_MACH  │  ├──────┼───────────┼──────┼─────────┤ │
-│  │  └─ systemd       │  │ true │ Port      │Number│ 22      │ │
+│  │  └─ ssh_config    │  │ true │ Port      │Number│ 22      │ │
 │  ├─ HKEY_CURRENT_USE │  │ false│ PermitR…  │String│ yes     │ │
 │  ├─ HKEY_SYSTEM_BOOT │  └──────┴───────────┴──────┴─────────┘ │
 │  └─ …                │  ────────────────────────────────────── │
-│                      │  说明：PermitRootLogin（man 5 sshd_config）│
+│                      │  说明：Port（man 5 ssh_config）         │
 │                      │  被选中的配置项的 man 说明段落 …        │
 └──────────────────────┴──────────────────────────────────────────┘
 ```
@@ -69,17 +74,17 @@
 
 > 均为「一行一条配置」的风格，天然符合「每一行配置变成一个可视化选项」的设计；其余格式（含 shebang 脚本）以文本编辑器兜底展示。
 
-| 格式 | 语法要点 | 示例位置 |
+| 格式 | 语法要点 | macOS 示例位置 |
 | --- | --- | --- |
-| **INI**（分节键值） | `[节]` + `key = value`；注释 `;` / `#` | `~/.config` 下大量应用配置 |
-| **扁平 KeyValue** | `key=value` / `key value`，无分节 | `/etc/environment` 等 |
-| **systemd unit** | `[Unit]/[Service]` 等节 + `Key=Value` | `/etc/systemd/system/` |
-| **关键字-参数** | `关键字 参数`（空白/Tab 分隔），如 sshd_config | `/etc/ssh/sshd_config` |
-| **JSON** | 以 `{` / `[` 开头；以可展开树形列表展示，不解析为配置行 | `~/.config/**/*.json` |
-| **apt 配置** | 嵌套块 `Key { ... }` + `::` 命名空间键 + `;` 赋值；按路径逐级可展开 | `/etc/apt/apt.conf.d/` |
-| **XML** | 嵌套元素树 + 属性；容器元素可展开，叶子元素为配置项，属性以 `@名` 展示 | `~/.config/**/*.xml` |
+| **XML（含 plist）** | 嵌套元素树 + 属性；容器元素可展开，叶子元素为配置项，属性以 `@名` 展示 | `~/Library/Preferences/*.plist`（XML 格式的属性列表，系统与应用的「注册表」） |
+| **JSON** | 以 `{` / `[` 开头；以可展开树形列表展示，不解析为配置行 | 应用导出的 JSON 配置文件 |
+| **INI**（分节键值） | `[节]` + `key = value`；注释 `;` / `#` | 跨平台 CLI 工具的 `~/.config` 文本配置（存在时） |
+| **扁平 KeyValue** | `key=value` / `key value`，无分节 | `/etc` 下的键值类文本 |
+| **关键字-参数** | `关键字 参数`（空白/Tab 分隔） | `/etc/ssh/ssh_config` |
+| **systemd unit** | `[Unit]/[Service]` 等节 + `Key=Value` | 解析器保留（部分随软件分发的 unit 文件；macOS 原生使用 launchd） |
+| **apt 配置** | 嵌套块 `Key { ... }` + `::` 命名空间键 + `;` 赋值；按路径逐级可展开 | 解析器保留（macOS 无 apt，兼容用途） |
 
-> JSON 采用树形视图（对象/数组/标量类型区分），不属于「一行一条配置」的列表风格，因此不使用启用/备注列。
+> JSON / XML 采用树形视图（对象/数组/标量类型区分），不属于「一行一条配置」的列表风格，因此不使用启用/备注列。
 
 > apt 配置的嵌套块（如 `Acquire::IndexTargets { deb::DEP-11 { ... } }`）按 `::` 路径逐级显示为可展开的行；列表值 `Key { "..."; }` 以 `[n]` 索引项展示。
 
@@ -97,26 +102,19 @@
 | `"..."` 或普通文本 | 字符串 | `String` | `REG_SZ` |
 | `true/false`、`yes/no`、`on/off`、`1/0` | 布尔值 | `Boolean` | `REG_DWORD (0/1)` |
 | `# ...` / `; ...` | 注释 | 备注列 | 上方最近一条注释 |
-| JSON 值 | 对象 / 数组 / 数字 / 字符串 / 布尔 / 空 | `Object` / `Array` / `Number` / `String` / `Boolean` / `Null` | — |
+| JSON / XML 值 | 对象 / 数组 / 数字 / 字符串 / 布尔 / 空 | `Object` / `Array` / `Number` / `String` / `Boolean` / `Null` | — |
 
 ---
 
 ## 🛠️ 构建与运行
 
-### 依赖
-
-- **GTK3**（`libgtk-3-dev`）
-- **GLib / GIO**（通常随 GTK3 一并安装）
-- **json-glib**（`libjson-glib-dev`，用于 JSON 解析）
-- **Meson** ≥ 0.60 与 **Ninja**
-
-Debian / Ubuntu（有管理员权限）：
+### 依赖（Homebrew）
 
 ```bash
-sudo apt install build-essential libgtk-3-dev libjson-glib-dev meson ninja-build
+brew install gtk+3 json-glib meson ninja pkgconf
 ```
 
-无管理员权限时，可将 Meson / Ninja 安装到用户目录（如 `~/.local/bin`），并确保其加入 `PATH`；json-glib 同样可下载 `libjson-glib-dev` 的 `.deb` 后解压到 `~/.local/usr`（构建脚本会自动回退到该路径）。
+> GTK3 使用原生 Quartz 后端，无需 X11 / XQuartz。
 
 ### 编译
 
@@ -128,10 +126,19 @@ meson compile -C builddir
 ### 运行
 
 ```bash
-./builddir/linux-regedit            # 浏览 /etc 与 ~/.config
-./builddir/linux-regedit 路径/文件   # 启动并直接打开指定文件
-./builddir/linux-regedit testdata/sample.json  # 快速预览 JSON 树形展示
+./builddir/macos-regedit                # 浏览系统与用户配置文件
+./builddir/macos-regedit 路径/文件       # 启动并直接打开指定文件
+./builddir/macos-regedit testdata/sample.json  # 快速预览 JSON 树形展示
 ```
+
+### 打包为 .app
+
+```bash
+./scripts/package-macos.sh              # 生成 macos-regedit.app
+open macos-regedit.app                  # 双击式启动
+```
+
+> 打包脚本会生成标准的 `.app` 包（Info.plist + 可执行文件 + 图标），并做本地 ad-hoc 签名（Apple Silicon 需要）。运行仍依赖 Homebrew 的 GTK3 运行时。
 
 ### 测试
 
@@ -139,17 +146,21 @@ meson compile -C builddir
 meson test -C builddir
 ```
 
-> 单元测试除临时构造的输入外，还会读取 `testdata/` 下每种格式的**真实示例文件**并逐项断言解析结果（格式识别、类型、注释、启用状态等），作为回归保护；这些示例也可直接用 `linux-regedit testdata/<文件>` 在界面中人工预览。
+> 单元测试除临时构造的输入外，还会读取 `testdata/` 下每种格式的**真实示例文件**并逐项断言解析结果（格式识别、类型、注释、启用状态等），作为回归保护；这些示例也可直接用 `macos-regedit testdata/<文件>` 在界面中人工预览。
 
-> ⚠️ 提示：`/etc` 下部分文件需要 root 权限才能读取，此时可用 `sudo` 运行以获得完整目录树。
+> ⚠️ 提示：`/etc` 下个别文件（如 `master.passwd`）需要 root 权限才能读取，此时可用 `sudo ./builddir/macos-regedit` 运行以获得完整目录树。
 
 ---
 
 ## 📁 项目结构
 
 ```
-linux-regedit/
+macos-regedit/
 ├── meson.build              # Meson 构建定义（含单元测试）
+├── scripts/
+│   └── package-macos.sh     # 打包生成 macos-regedit.app
+├── icons/
+│   └── AppIcon.icns         # 应用图标
 ├── src/
 │   ├── main.c               # 程序入口
 │   ├── app.c / app.h        # GTK 应用初始化与生命周期
@@ -160,6 +171,7 @@ linux-regedit/
 │   │   └── window_state.c/h # 窗口几何与上次路径的会话状态保存/恢复
 │   ├── core/
 │   │   ├── scanner.c/h      # 目录扫描（含超大/非文本/空目录过滤）
+│   │   ├── roots.c/h        # 注册表根键 → macOS 配置目录映射
 │   │   ├── format.c/h       # 格式注册表式识别与分发（driver 模式，内容嗅探）
 │   │   ├── value.c/h        # 配置项模型与类型识别（含启用标记）
 │   │   └── parsers/
@@ -167,10 +179,10 @@ linux-regedit/
 │   │       ├── ini.c/h      # INI 解析器
 │   │       ├── kv.c/h       # 扁平 key=value 解析器
 │   │       ├── systemd.c/h  # systemd unit 解析器
-│   │       ├── keyword.c/h  # 关键字-参数解析器（sshd_config）
+│   │       ├── keyword.c/h  # 关键字-参数解析器（ssh_config）
 │   │       ├── json.c/h     # JSON 解析器（json-glib，树形展示）
 │   │       ├── apt.c/h      # apt 配置解析器（嵌套块 + :: 路径）
-│   │       └── xml.c/h      # XML 解析器（GMarkup，元素树 + 属性）
+│   │       └── xml.c/h      # XML 解析器（GMarkup，元素树 + 属性，含 plist）
 ├── testdata/             # 各格式真实示例文件（单元测试 + 手动 GUI 验证）
 └── tests/                # 单元测试（类型识别 / 解析器 / 目录扫描过滤）
 ```
@@ -181,12 +193,13 @@ linux-regedit/
 
 - [x] v0.1：目录树扫描 + regedit 风格主界面（只读浏览）
 - [x] v0.1：`INI` / 扁平 `KeyValue` / `systemd unit` 解析与类型识别
-- [x] v0.2：`关键字-参数` 格式（sshd_config）、基于内容的格式嗅探
+- [x] v0.2：`关键字-参数` 格式（ssh_config）、基于内容的格式嗅探
 - [x] v0.2：备注「上方最近一条」、启用列、被注释配置识别
 - [x] v0.2：man 说明面板、目录树过滤（超大/非文本/空目录）、shebang 文本兜底
 - [x] v0.3：`JSON` 结构化格式支持（树形可展开列表）
+- [x] v0.3：macOS 移植（路径映射 / man 兼容 / 状态持久化）与 `.app` 打包
 - [ ] v0.3：搜索 / 过滤、类型强制显示
-- [ ] v0.4：编辑配置并**写回文件**（含权限处理与安全校验），支持 `sudo` 提权流程
+- [ ] v0.4：编辑配置并**写回文件**（含权限处理与安全校验），支持提权流程
 - [ ] v0.5：`TOML` 结构化格式支持
 - [ ] v0.6：对比 / 导出 / 备份等增强工具
 
@@ -198,4 +211,4 @@ linux-regedit/
 
 ---
 
-*这是 Linux 生态的「配置即注册表」——把散落在 `/etc`、`~/.config` 与 `/boot` 中的文本配置，以熟悉且友好的方式呈现出来。*
+*这是 macOS 的「配置即注册表」——把散落在 `/etc`、`~/Library/Preferences` 与 `/Library/Preferences` 中的文本与 plist 配置，以熟悉且友好的方式呈现出来。*

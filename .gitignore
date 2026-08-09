@@ -17,3 +17,10 @@ meson-private/
 
 # 日志与临时文件
 *.log
+
+# macOS 打包产物
+*.app/
+
+# 全局 gitignore 的 Icon? 规则会误伤 icons 目录，这里显式放行
+!icons/
+!icons/**

@@ -1,5 +1,5 @@
 /* 窗口会话状态：保存/恢复窗口几何与上次路径
- * 状态文件：/run/user/<uid>/<app_id>/state.ini（GKeyFile）
+ * 状态文件：~/Library/Application Support/<app_id>/state.ini（GKeyFile）
  * 全部使用缓存值，不依赖窗口实时状态，避免关闭时查询失效。 */
 #ifndef LR_UI_WINDOW_STATE_H
 #define LR_UI_WINDOW_STATE_H

@@ -1,5 +1,6 @@
 #include "ui/main_window.h"
 #include "ui/window_state.h"
+#include "core/roots.h"
 
 #include <gtk/gtk.h>
 #include <stdio.h>
@@ -110,12 +111,12 @@ on_about(GtkWidget *widget, gpointer user_data)
     GtkAboutDialog *about = GTK_ABOUT_DIALOG(dialog);
     (void)widget;
 
-    gtk_about_dialog_set_program_name(about, "linux-regedit");
+    gtk_about_dialog_set_program_name(about, "macos-regedit");
     gtk_about_dialog_set_version(about, "0.1.0");
     gtk_about_dialog_set_comments(
         about,
-        "Linux 版 regedit —— 以熟悉的注册表编辑器交互浏览 /etc 与 ~/.config "
-        "下的配置文件。");
+        "macOS 版 regedit —— 以熟悉的注册表编辑器交互浏览 /etc、"
+        "~/Library/Preferences 与 /Library/Preferences 下的配置文件。");
     gtk_about_dialog_set_license_type(about, GTK_LICENSE_GPL_3_0);
     gtk_about_dialog_set_copyright(about, "© 2026 DeepSeek");
 
@@ -150,14 +151,14 @@ destroy_on_response(GtkDialog *dialog, gint response_id, gpointer user_data)
     gtk_widget_destroy(GTK_WIDGET(dialog));
 }
 
-/* 收藏夹数据目录：$XDG_RUNTIME_DIR/linux-regedit/favorites（/run/user/<uid>） */
+/* 收藏夹数据目录：~/Library/Application Support/macos-regedit/favorites */
 static char *
 favorites_dir(void)
 {
     const char *rt = g_get_user_runtime_dir();
     if (rt == NULL)
-        rt = "/tmp";
-    return g_build_filename(rt, "linux-regedit", "favorites", NULL);
+        rt = g_get_user_config_dir();
+    return g_build_filename(rt, "macos-regedit", "favorites", NULL);
 }
 
 /* 收藏夹名称转安全文件名（替换 / 等） */
@@ -462,7 +463,7 @@ export_path_into(GString *out, const char *path)
 static gboolean
 do_export(LrMainWindow *mw, gboolean all, const char *dest, GError **err)
 {
-    GString *out = g_string_new("Linux Registry Export Version 1.0\n");
+    GString *out = g_string_new("macOS Registry Export Version 1.0\n");
     GDateTime *now = g_date_time_new_now_local();
     gchar *ts = g_date_time_format(now, "%Y-%m-%d %H:%M:%S");
     g_string_append_printf(out, "生成时间: %s\n\n", ts);
@@ -471,11 +472,11 @@ do_export(LrMainWindow *mw, gboolean all, const char *dest, GError **err)
 
     if (all)
     {
-        export_path_into(out, "/etc");
-        gchar *cfg = g_build_filename(g_get_home_dir(), ".config", NULL);
-        export_path_into(out, cfg);
-        g_free(cfg);
-        export_path_into(out, "/boot");
+        gchar *user_root = lr_root_user();
+        export_path_into(out, lr_root_system());
+        export_path_into(out, user_root);
+        export_path_into(out, lr_root_boot());
+        g_free(user_root);
     }
     else
     {
@@ -514,7 +515,7 @@ on_export_browse(GtkWidget *button, gpointer user_data)
         "导出到…", NULL, GTK_FILE_CHOOSER_ACTION_SAVE, "取消",
         GTK_RESPONSE_CANCEL, "保存", GTK_RESPONSE_ACCEPT, NULL);
     gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog),
-                                      "linux-regedit.lreg");
+                                      "macos-regedit.lreg");
 
     resp = gtk_dialog_run(GTK_DIALOG(dialog));
     if (resp == GTK_RESPONSE_ACCEPT)
@@ -593,15 +594,20 @@ on_export(GtkWidget *widget, gpointer user_data)
 
     label = gtk_label_new("导出范围:");
     gtk_widget_set_halign(label, GTK_ALIGN_START);
-    r1 = gtk_radio_button_new_with_label(NULL,
-                                         "全部（/etc、~/.config、/boot）");
+    gchar *user_root = lr_root_user();
+    gchar *all_label = g_strdup_printf("全部（%s、%s、%s）",
+                                       lr_root_system(), user_root,
+                                       lr_root_boot());
+    r1 = gtk_radio_button_new_with_label(NULL, all_label);
+    g_free(all_label);
+    g_free(user_root);
     r2 = gtk_radio_button_new_with_label_from_widget(GTK_RADIO_BUTTON(r1),
                                                      "当前选中的目录");
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(r1), TRUE);
 
     /* 保存路径：输入框 + 浏览按钮（GtkFileChooserButton 不支持 SAVE） */
     entry = gtk_entry_new();
-    gtk_entry_set_text(GTK_ENTRY(entry), "linux-regedit.lreg");
+    gtk_entry_set_text(GTK_ENTRY(entry), "macos-regedit.lreg");
     browse = gtk_button_new_with_label("浏览…");
 
     hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
@@ -915,7 +921,7 @@ lr_main_window_new(void)
     LrMainWindow *mw = g_new0(LrMainWindow, 1);
     GtkWidget *vbox, *menubar, *location_bar, *paned;
 
-    mw->win_state = lr_window_state_new("linux-regedit");
+    mw->win_state = lr_window_state_new("macos-regedit");
     /* 与默认窗口大小一致，首次关闭前缓存有效 */
     lr_window_state_set_size(mw->win_state, 920, 600);
 

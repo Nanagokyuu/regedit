@@ -223,7 +223,7 @@ void test_parsers(void)
     {
         gchar *p = write_tmp("lr-test-8.json",
                              "{\n"
-                             "  \"name\": \"linux-regedit\",\n"
+                             "  \"name\": \"macos-regedit\",\n"
                              "  \"version\": 1,\n"
                              "  \"enabled\": true,\n"
                              "  \"tags\": [\"a\", \"b\"],\n"

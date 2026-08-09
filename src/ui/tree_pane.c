@@ -1,5 +1,6 @@
 #include "ui/tree_pane.h"
 #include "core/scanner.h"
+#include "core/roots.h"
 
 enum
 {
@@ -61,8 +62,9 @@ add_dummy_child(LrTreePane *self, GtkTreeIter *parent)
 static void
 add_computer_root(LrTreePane *self)
 {
-    const gchar *home = g_get_home_dir();
-    gchar *config = g_build_filename(home, ".config", NULL);
+    const gchar *system_root = lr_root_system();
+    const gchar *boot_root = lr_root_boot();
+    gchar *user_root = lr_root_user();
     GtkTreeIter computer, etc, user, boot;
 
     gtk_tree_store_append(self->store, &computer, NULL);
@@ -75,43 +77,43 @@ add_computer_root(LrTreePane *self)
                        COL_LOADED, TRUE,
                        -1);
 
-    /* HKEY_LOCAL_MACHINE —— 系统级配置，对应 /etc */
+    /* HKEY_LOCAL_MACHINE —— 系统级配置 */
     gtk_tree_store_append(self->store, &etc, &computer);
     gtk_tree_store_set(self->store, &etc,
                        COL_ICON, self->icon_folder,
                        COL_NAME, "HKEY_LOCAL_MACHINE",
-                       COL_PATH, "/etc",
+                       COL_PATH, system_root,
                        COL_KIND, LR_SCAN_DIR,
                        COL_FORMAT, LR_FORMAT_UNKNOWN,
                        COL_LOADED, FALSE,
                        -1);
     add_dummy_child(self, &etc);
 
-    /* HKEY_CURRENT_USER —— 用户级配置，对应 ~/.config */
+    /* HKEY_CURRENT_USER —— 用户级配置 */
     gtk_tree_store_append(self->store, &user, &computer);
     gtk_tree_store_set(self->store, &user,
                        COL_ICON, self->icon_folder,
                        COL_NAME, "HKEY_CURRENT_USER",
-                       COL_PATH, config,
+                       COL_PATH, user_root,
                        COL_KIND, LR_SCAN_DIR,
                        COL_FORMAT, LR_FORMAT_UNKNOWN,
                        COL_LOADED, FALSE,
                        -1);
     add_dummy_child(self, &user);
 
-    /* HKEY_SYSTEM_BOOT —— 引导目录，对应 /boot */
+    /* HKEY_SYSTEM_BOOT —— 引导/系统级偏好目录 */
     gtk_tree_store_append(self->store, &boot, &computer);
     gtk_tree_store_set(self->store, &boot,
                        COL_ICON, self->icon_folder,
                        COL_NAME, "HKEY_SYSTEM_BOOT",
-                       COL_PATH, "/boot",
+                       COL_PATH, boot_root,
                        COL_KIND, LR_SCAN_DIR,
                        COL_FORMAT, LR_FORMAT_UNKNOWN,
                        COL_LOADED, FALSE,
                        -1);
     add_dummy_child(self, &boot);
 
-    g_free(config);
+    g_free(user_root);
 }
 
 static GdkPixbuf *

@@ -1,5 +1,5 @@
 /*
- * linux-regedit — 配置值类型与数据模型
+ * macos-regedit — 配置值类型与数据模型
  *
  * 将配置文件中的每一行配置建模为一个 LrConfigItem（类比注册表的一个值）：
  *   - 名称 (key)

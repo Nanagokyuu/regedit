@@ -1,4 +1,5 @@
-/* 左侧文件树面板：以 /etc 与 ~/.config 为双根，懒加载子目录 */
+/* 左侧文件树面板：以 macOS 配置根（/etc、~/Library/Preferences、
+ * /Library/Preferences）为根，懒加载子目录 */
 #ifndef LR_UI_TREE_PANE_H
 #define LR_UI_TREE_PANE_H
 
