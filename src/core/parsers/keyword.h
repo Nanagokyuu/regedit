@@ -1,4 +1,4 @@
-/* 关键字-参数解析器：keyword argument（空白分隔），如 /etc/ssh/sshd_config */
+/* 关键字-参数解析器：keyword argument（空白分隔），如 /etc/ssh/ssh_config */
 #ifndef LR_CORE_PARSERS_KEYWORD_H
 #define LR_CORE_PARSERS_KEYWORD_H
 

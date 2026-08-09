@@ -1,5 +1,6 @@
 #include "ui/main_window.h"
 #include "ui/window_state.h"
+#include "ui/accent.h"
 #include "core/roots.h"
 #include "core/writer.h"
 
@@ -737,26 +738,17 @@ build_menubar(LrMainWindow *mw)
     g_signal_connect(item, "activate", G_CALLBACK(on_copy_item_name), mw);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
 
-#ifdef __APPLE__
     /* macOS 用 Command（⌘）保存；GTK3 Quartz 下 ⌘ 因版本差异可能只置位
      * GDK_META_MASK 或 GDK_MOD2_MASK，注册多个变体确保命中 */
     item = gtk_menu_item_new_with_label("保存修改（⌘S）");
-#else
-    item = gtk_menu_item_new_with_label("保存修改（Ctrl+S）");
-#endif
     g_signal_connect(item, "activate", G_CALLBACK(on_save_changes), mw);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
-#ifdef __APPLE__
     gtk_widget_add_accelerator(item, "activate", mw->accel, GDK_KEY_s,
                                GDK_META_MASK | GDK_MOD2_MASK, 0);
     gtk_widget_add_accelerator(item, "activate", mw->accel, GDK_KEY_s,
                                GDK_META_MASK, 0);
     gtk_widget_add_accelerator(item, "activate", mw->accel, GDK_KEY_s,
                                GDK_MOD2_MASK, 0);
-#else
-    gtk_widget_add_accelerator(item, "activate", mw->accel, GDK_KEY_s,
-                               GDK_CONTROL_MASK, GTK_ACCEL_VISIBLE);
-#endif
 
     item = gtk_separator_menu_item_new();
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
@@ -1025,6 +1017,9 @@ lr_main_window_new(void)
     gtk_container_add(GTK_CONTAINER(mw->window), vbox);
 
     lr_tree_pane_set_select_cb(mw->tree, on_tree_select, mw);
+
+    /* 界面强调色跟随 macOS 系统主色调 */
+    lr_accent_init();
 
     /* 窗口显示（show_all）后主循环首个 idle 即把焦点给树视图 */
     g_idle_add(on_focus_tree_idle, mw);

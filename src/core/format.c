@@ -6,25 +6,7 @@
 #include "core/parsers/json.h"
 #include "core/parsers/keyword.h"
 #include "core/parsers/kv.h"
-#include "core/parsers/systemd.h"
-#include "core/parsers/apt.h"
 #include "core/parsers/xml.h"
-
-static gboolean
-has_systemd_extension(const char *path)
-{
-    static const char *exts[] = {
-        ".service", ".socket", ".timer", ".mount", ".automount",
-        ".swap", ".path", ".slice", ".scope", ".target", ".device",
-        NULL};
-    gint i;
-    for (i = 0; exts[i] != NULL; i++)
-    {
-        if (g_str_has_suffix(path, exts[i]))
-            return TRUE;
-    }
-    return FALSE;
-}
 
 /* 嗅探最多读取的字节数：远超配置文件典型大小 */
 #define LR_SNIFF_MAX 65536
@@ -56,7 +38,7 @@ is_json_array_content(const char *content, gsize len)
     return ok;
 }
 
-/* 判断一行是否为「关键字 + 参数」样式（sshd_config 等）：
+/* 判断一行是否为「关键字 + 参数」样式（ssh_config 等）：
  * 首词以字母/下划线开头，后跟空白，且空白后有非空参数 */
 static gboolean
 is_keyword_line(const char *line)
@@ -72,36 +54,6 @@ is_keyword_line(const char *line)
     while (*p == ' ' || *p == '\t')
         p++;
     return *p != '\0';
-}
-
-/* apt 配置特征：含 { } 嵌套块 + ; 结尾的赋值（Acquire::IndexTargets { ... };） */
-static gboolean
-is_apt_config(const char *content, gsize len)
-{
-    gchar **lines, **lp;
-    gboolean has_block = FALSE;
-    gboolean has_semi = FALSE;
-    gchar *head = sniff_head(content, len, LR_SNIFF_MAX);
-
-    lines = g_strsplit(head, "\n", -1);
-    g_free(head);
-    for (lp = lines; lp != NULL && *lp != NULL; lp++)
-    {
-        gchar *l = g_strstrip(*lp);
-        gsize llen;
-
-        if (*l == '\0' || l[0] == '#' || l[0] == '/')
-            continue;
-        llen = strlen(l);
-        if (llen > 0 && l[llen - 1] == '{')
-            has_block = TRUE;
-        if (llen > 0 && l[llen - 1] == ';')
-            has_semi = TRUE;
-        if (strstr(l, "::") != NULL && strchr(l, '{') != NULL)
-            has_block = TRUE;
-    }
-    g_strfreev(lines);
-    return has_block && has_semi;
 }
 
 /* 行特征统计：一次扫描收集 INI / KV / 关键字判定所需的所有特征 */
@@ -167,14 +119,6 @@ scan_stats(const char *content, gsize len)
 /* ---- 各格式嗅探器（数组顺序即优先级） ---- */
 
 static gboolean
-sniff_systemd(const char *content, gsize len, const char *path)
-{
-    (void)content;
-    (void)len;
-    return has_systemd_extension(path);
-}
-
-static gboolean
 sniff_json(const char *content, gsize len, const char *path)
 {
     const char *p = content;
@@ -187,13 +131,6 @@ sniff_json(const char *content, gsize len, const char *path)
     if (*p == '[')
         return is_json_array_content(content, len);
     return FALSE;
-}
-
-static gboolean
-sniff_apt(const char *content, gsize len, const char *path)
-{
-    (void)path;
-    return is_apt_config(content, len);
 }
 
 /* XML：以 < 开头，且整体是合法 XML（GMarkup 验证） */
@@ -265,10 +202,8 @@ typedef struct
 } LrFormatDriver;
 
 static const LrFormatDriver k_drivers[] = {
-    {"systemd unit", LR_FORMAT_SYSTEMD, sniff_systemd, lr_parse_systemd},
     {"JSON", LR_FORMAT_JSON, sniff_json, lr_parse_json},
     {"XML", LR_FORMAT_XML, sniff_xml, lr_parse_xml},
-    {"apt 配置", LR_FORMAT_APT, sniff_apt, lr_parse_apt},
     {"INI", LR_FORMAT_INI, sniff_ini, lr_parse_ini},
     {"键值对", LR_FORMAT_KV, sniff_kv, lr_parse_kv},
     {"关键字-参数", LR_FORMAT_KEYWORD, sniff_keyword, lr_parse_keyword},

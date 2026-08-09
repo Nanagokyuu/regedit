@@ -1,8 +1,8 @@
 /*
  * 解析器内部共享工具。
  *
- * INI 与 systemd unit 在语法上高度相似（[Section] + key=value + 注释），
- * 因此共享一套"节 + 键值对"逐行解析实现；扁平 KeyValue 复用注释/分隔工具。
+ * INI（[Section] + key=value + 注释）与扁平 KeyValue 共享注释/分隔工具，
+ * 节 + 键值对的逐行解析实现在 lr_parse_section_kv。
  */
 #ifndef LR_CORE_PARSERS_COMMON_H
 #define LR_CORE_PARSERS_COMMON_H
@@ -33,7 +33,7 @@ gboolean lr_split_key_value(const char *line, const char *delims,
  */
 gboolean lr_capture_comment(const char *line, char **pending);
 
-/* * 逐行解析"节 + key=value"格式（INI / systemd 通用）。
+/* * 逐行解析"节 + key=value"格式（INI 通用）。
  * 支持 # 与 ; 注释、[Section]、行内注释、去引号。
  * content 为完整文件内容，len 为其长度。成功返回 TRUE 并填充 file->items。
  */

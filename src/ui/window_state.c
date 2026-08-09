@@ -30,8 +30,7 @@ lr_window_state_new(const char *app_id)
 {
     LrWindowState *self = g_new0(LrWindowState, 1);
 
-    /* macOS 无 XDG_RUNTIME_DIR，状态持久化到用户配置目录
-     * （~/Library/Application Support/macos-regedit） */
+    /* 状态持久化到用户配置目录（~/Library/Application Support/macos-regedit） */
     self->dir = g_build_filename(g_get_user_config_dir(), app_id, NULL);
     self->file = g_build_filename(self->dir, "state.ini", NULL);
     return self;

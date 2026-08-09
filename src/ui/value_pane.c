@@ -562,8 +562,7 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
         self->path = g_strdup(path_copy);
         g_free(path_copy);
 
-        /* 按节路径（:: 分隔）逐级创建可展开节点：
-         * INI/systemd 单段节 → [节名]；apt 嵌套路径 → 每段一个节点 */
+        /* 按节路径（:: 分隔）逐级创建可展开节点：INI 单段节 → [节名] */
         {
             GHashTable *nodes = g_hash_table_new_full(
                 g_str_hash, g_str_equal, g_free, g_free);

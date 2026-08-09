@@ -87,52 +87,6 @@ void test_parsers(void)
         g_free(p);
     }
 
-    /* ---------- systemd unit ---------- */
-    {
-        gchar *p = write_tmp("lr-test-3.service",
-                             "[Unit]\n"
-                             "Description=My demo service\n"
-                             "After=network.target\n"
-                             "\n"
-                             "[Service]\n"
-                             "Type=simple\n"
-                             "Restart=on-failure\n"
-                             "# 运行用户\n"
-                             "User=www-data\n");
-        LrConfigFile *f = lr_parse_config(p);
-
-        TEST_ASSERT(lr_format_detect(p) == LR_FORMAT_SYSTEMD);
-        TEST_ASSERT(f->parsed);
-        TEST_ASSERT(f->items->len == 5);
-
-        LrConfigItem *it = g_ptr_array_index(f->items, 0);
-        TEST_ASSERT_STR_EQ(it->key, "Description");
-        TEST_ASSERT_STR_EQ(it->section, "Unit");
-        TEST_ASSERT(it->type == LR_VALUE_STRING);
-
-        it = g_ptr_array_index(f->items, 2);
-        TEST_ASSERT_STR_EQ(it->key, "Type");
-        TEST_ASSERT_STR_EQ(it->section, "Service");
-
-        it = g_ptr_array_index(f->items, 3);
-        TEST_ASSERT_STR_EQ(it->key, "Restart");
-        TEST_ASSERT(it->type == LR_VALUE_STRING);
-        TEST_ASSERT_STR_EQ(it->data, "on-failure");
-
-        /* 最后一项 User 应带注释 */
-        lr_config_file_free(f);
-
-        /* 重新解析以检查注释归属 */
-        f = lr_parse_config(p);
-        LrConfigItem *last = g_ptr_array_index(f->items, f->items->len - 1);
-        TEST_ASSERT_STR_EQ(last->key, "User");
-        TEST_ASSERT_STR_EQ(last->comment, "运行用户");
-
-        lr_config_file_free(f);
-        g_unlink(p);
-        g_free(p);
-    }
-
     /* ---------- 未知格式（文本兜底） ---------- */
     {
         gchar *p = write_tmp("lr-test-4.log", "这是一个普通日志\n第二行\n");
@@ -154,12 +108,12 @@ void test_parsers(void)
         g_free(p);
     }
 
-    /* ---------- 关键字-参数（sshd_config 风格） ---------- */
+    /* ---------- 关键字-参数（ssh_config 风格） ---------- */
     {
         gchar *p = write_tmp("lr-test-5.conf",
                              "# 注释行\n"
                              "#Port 22\n"
-                             "Include /etc/ssh/sshd_config.d/*.conf\n"
+                             "Include /etc/ssh/ssh_config.d/*.conf\n"
                              "KbdInteractiveAuthentication no\n"
                              "Port 22\n"
                              "Subsystem\tsftp\t/usr/lib/openssh/sftp-server\n");
@@ -180,7 +134,7 @@ void test_parsers(void)
 
         it = g_ptr_array_index(f->items, 1);
         TEST_ASSERT_STR_EQ(it->key, "Include");
-        TEST_ASSERT_STR_EQ(it->data, "/etc/ssh/sshd_config.d/*.conf");
+        TEST_ASSERT_STR_EQ(it->data, "/etc/ssh/ssh_config.d/*.conf");
         TEST_ASSERT(it->type == LR_VALUE_STRING);
         TEST_ASSERT(it->enabled);
         TEST_ASSERT_STR_EQ(it->comment, "注释行");
@@ -303,34 +257,9 @@ void test_parsers(void)
             g_free(p);
         }
 
-        /* systemd unit */
-        {
-            gchar *p = g_build_filename(td, "sample.service", NULL);
-            LrConfigFile *f = lr_parse_config(p);
-
-            TEST_ASSERT(lr_format_detect(p) == LR_FORMAT_SYSTEMD);
-            TEST_ASSERT(f->parsed);
-            TEST_ASSERT(f->items->len == 6);
-
-            LrConfigItem *it = g_ptr_array_index(f->items, 0);
-            TEST_ASSERT_STR_EQ(it->key, "Description");
-            TEST_ASSERT_STR_EQ(it->section, "Unit");
-
-            it = g_ptr_array_index(f->items, 4);
-            TEST_ASSERT_STR_EQ(it->key, "Restart");
-            TEST_ASSERT_STR_EQ(it->data, "on-failure");
-
-            it = g_ptr_array_index(f->items, 5);
-            TEST_ASSERT_STR_EQ(it->key, "WantedBy");
-            TEST_ASSERT_STR_EQ(it->section, "Install");
-
-            lr_config_file_free(f);
-            g_free(p);
-        }
-
         /* 关键字-参数（含被注释配置） */
         {
-            gchar *p = g_build_filename(td, "sample.sshd_config", NULL);
+            gchar *p = g_build_filename(td, "sample-keyword.conf", NULL);
             LrConfigFile *f = lr_parse_config(p);
 
             TEST_ASSERT(lr_format_detect(p) == LR_FORMAT_KEYWORD);
@@ -343,7 +272,7 @@ void test_parsers(void)
             TEST_ASSERT(it->type == LR_VALUE_NUMBER);
             TEST_ASSERT_STR_EQ(it->data, "22");
             /* 中文说明文字被当作备注，而非被注释的配置 */
-            TEST_ASSERT_STR_EQ(it->comment, "OpenSSH 服务端配置风格");
+            TEST_ASSERT_STR_EQ(it->comment, "ssh_config 风格");
 
             it = g_ptr_array_index(f->items, 2);
             TEST_ASSERT_STR_EQ(it->key, "PermitRootLogin");
@@ -387,74 +316,6 @@ void test_parsers(void)
             gchar *p = g_build_filename(td, "sample.unknown.txt", NULL);
             TEST_ASSERT(lr_format_detect(p) == LR_FORMAT_UNKNOWN);
             TEST_ASSERT(!lr_format_supported(lr_format_detect(p)));
-            g_free(p);
-        }
-
-        /* Evolution 数据源：含语言标签键与多节，[ 开头不得误判为 JSON */
-        {
-            gchar *p = g_build_filename(td, "sample-evolution.source", NULL);
-            LrConfigFile *f = lr_parse_config(p);
-
-            TEST_ASSERT(lr_format_detect(p) == LR_FORMAT_INI);
-            TEST_ASSERT(f->parsed);
-            TEST_ASSERT(f->items->len == 9);
-
-            LrConfigItem *it = g_ptr_array_index(f->items, 0);
-            TEST_ASSERT_STR_EQ(it->key, "DisplayName");
-            TEST_ASSERT_STR_EQ(it->section, "Data Source");
-
-            it = g_ptr_array_index(f->items, 1);
-            TEST_ASSERT_STR_EQ(it->key, "DisplayName[zh_CN]");
-            TEST_ASSERT_STR_EQ(it->data, "默认代理设置");
-
-            it = g_ptr_array_index(f->items, 4);
-            TEST_ASSERT_STR_EQ(it->key, "Method");
-            TEST_ASSERT_STR_EQ(it->section, "Proxy");
-
-            it = g_ptr_array_index(f->items, 8);
-            TEST_ASSERT_STR_EQ(it->key, "HttpUseAuth");
-            TEST_ASSERT(it->type == LR_VALUE_BOOL);
-
-            lr_config_file_free(f);
-            g_free(p);
-        }
-
-        /* apt 配置：嵌套块 + :: 路径 + 列表值 */
-        {
-            gchar *p = g_build_filename(td, "sample-apt.conf", NULL);
-            LrConfigFile *f = lr_parse_config(p);
-
-            TEST_ASSERT(lr_format_detect(p) == LR_FORMAT_APT);
-            TEST_ASSERT(f->parsed);
-            TEST_ASSERT(f->items->len == 8);
-
-            LrConfigItem *it = g_ptr_array_index(f->items, 0);
-            TEST_ASSERT_STR_EQ(it->key, "MetaKey");
-            TEST_ASSERT_STR_EQ(it->section,
-                               "Acquire::IndexTargets::deb::DEP-11");
-
-            it = g_ptr_array_index(f->items, 2);
-            TEST_ASSERT_STR_EQ(it->key, "KeepCompressed");
-            TEST_ASSERT(it->type == LR_VALUE_BOOL);
-
-            it = g_ptr_array_index(f->items, 4);
-            TEST_ASSERT_STR_EQ(it->section,
-                               "Acquire::IndexTargets::deb::DEP-11-icons");
-
-            it = g_ptr_array_index(f->items, 6);
-            TEST_ASSERT_STR_EQ(it->key, "DefaultEnabled");
-            TEST_ASSERT(it->type == LR_VALUE_BOOL);
-
-            /* 列表值：APT::Update::Post-Invoke-Success { "cmd"; } */
-            it = g_ptr_array_index(f->items, 7);
-            TEST_ASSERT_STR_EQ(it->key, "[0]");
-            TEST_ASSERT_STR_EQ(it->section,
-                               "APT::Update::Post-Invoke-Success");
-            TEST_ASSERT(it->type == LR_VALUE_STRING);
-            TEST_ASSERT(g_strstr_len(it->data, -1, "appstreamcli refresh") !=
-                        NULL);
-
-            lr_config_file_free(f);
             g_free(p);
         }
 

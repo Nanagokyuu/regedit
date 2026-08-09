@@ -5,7 +5,7 @@
  *   - 名称 (key)
  *   - 类型 (type)：数字 / 字符串 / 布尔值（类比 REG_DWORD / REG_SZ）
  *   - 数据 (data)：原始值文本
- *   - 节 (section)：INI / systemd 等格式的 [Section]，可为 NULL
+ *   - 节 (section)：INI 等格式的 [Section]，可为 NULL
  *   - 备注 (comment)：来自配置文件中的注释（# ; //），可为 NULL
  */
 #ifndef LR_CORE_VALUE_H

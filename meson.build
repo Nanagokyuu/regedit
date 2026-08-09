@@ -4,22 +4,13 @@ project('macos-regedit', 'c',
   meson_version: '>=0.60',
   default_options: ['c_std=c11', 'warning_level=3', 'buildtype=debugoptimized'])
 
+# macOS 专属：强调色模块使用 Objective-C（AppKit）
+add_languages('objc')
+
 glibdep = dependency('glib-2.0')
 giodep = dependency('gio-2.0')
 gtkdep = dependency('gtk+-3.0')
-
-# json-glib：优先 pkg-config；无系统权限时回退到用户目录安装（~/.local/usr）
-jsondep = dependency('json-glib-1.0', required: false)
-if not jsondep.found()
-  home_dir = run_command('sh', '-c', 'echo "$HOME"',
-                         check: false).stdout().strip()
-  jsondep = declare_dependency(
-    include_directories: include_directories(
-      home_dir + '/.local/usr/include/json-glib-1.0'),
-    link_args: ['-L' + home_dir + '/.local/usr/lib/x86_64-linux-gnu',
-                '-ljson-glib-1.0'],
-  )
-endif
+jsondep = dependency('json-glib-1.0')
 
 # 核心库：纯 GLib，不含 UI，便于单元测试
 lr_core_sources = files(
@@ -31,10 +22,8 @@ lr_core_sources = files(
   'src/core/parsers/common.c',
   'src/core/parsers/ini.c',
   'src/core/parsers/kv.c',
-  'src/core/parsers/systemd.c',
   'src/core/parsers/keyword.c',
   'src/core/parsers/json.c',
-  'src/core/parsers/apt.c',
   'src/core/parsers/xml.c',
 )
 
@@ -53,8 +42,10 @@ executable('macos-regedit',
   'src/ui/tree_pane.c',
   'src/ui/value_pane.c',
   'src/ui/window_state.c',
+  'src/ui/accent.m',
   link_with: lr_core,
   dependencies: [gtkdep, giodep, jsondep],
+  link_args: ['-framework', 'AppKit', '-framework', 'Foundation'],
   include_directories: lr_core_inc,
   install: true,
 )
