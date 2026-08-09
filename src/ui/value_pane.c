@@ -495,6 +495,9 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
     gsize len = 0;
     GError *error = NULL;
     LrConfigFormat fmt;
+    /* 入参可能就指向 self->path（保存后重载），而下面会释放 self->path，
+     * 必须先拷贝一份再使用，避免 use-after-free */
+    gchar *path_copy = g_strdup(path);
 
     /* 清理上一份文件的写回状态 */
     if (self->file != NULL)
@@ -507,10 +510,10 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
     gtk_tree_store_clear(self->store);
 
     g_free(self->current_basename);
-    self->current_basename = g_path_get_basename(path);
+    self->current_basename = g_path_get_basename(path_copy);
 
     /* 一次性读取内容，检测与解析复用，避免重复读文件 */
-    if (!g_file_get_contents(path, &content, &len, &error))
+    if (!g_file_get_contents(path_copy, &content, &len, &error))
     {
         gchar *msg = g_strdup_printf("无法读取文件：%s",
                                      error != NULL ? error->message
@@ -518,14 +521,16 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
         show_text_content(self, msg, strlen(msg));
         g_free(msg);
         g_clear_error(&error);
+        g_free(path_copy);
         return;
     }
 
-    fmt = lr_format_detect_content(path, content, len);
+    fmt = lr_format_detect_content(path_copy, content, len);
     if (!lr_format_supported(fmt))
     {
         show_text_content(self, content, len);
         g_free(content);
+        g_free(path_copy);
         return;
     }
 
@@ -534,11 +539,12 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
     {
         lr_value_pane_load_json(self, content, len);
         g_free(content);
+        g_free(path_copy);
         return;
     }
 
     {
-        LrConfigFile *file = lr_parse_config_content(path, content, len);
+        LrConfigFile *file = lr_parse_config_content(path_copy, content, len);
         guint i;
 
         if (!file->parsed)
@@ -546,13 +552,15 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
             show_text_content(self, content, len);
             g_free(content);
             lr_config_file_free(file);
+            g_free(path_copy);
             return;
         }
 
         /* 保留解析结果与原始内容，供保存写回使用 */
         self->file = file;
         self->content = content;
-        self->path = g_strdup(path);
+        self->path = g_strdup(path_copy);
+        g_free(path_copy);
 
         /* 按节路径（:: 分隔）逐级创建可展开节点：
          * INI/systemd 单段节 → [节名]；apt 嵌套路径 → 每段一个节点 */

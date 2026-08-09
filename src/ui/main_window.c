@@ -1,6 +1,7 @@
 #include "ui/main_window.h"
 #include "ui/window_state.h"
 #include "core/roots.h"
+#include "core/writer.h"
 
 #include <gtk/gtk.h>
 #include <stdio.h>
@@ -121,9 +122,11 @@ on_save_changes(GtkWidget *widget, gpointer user_data)
 
     {
         const char *path = lr_value_pane_get_path(mw->value);
+        gchar *bak = path != NULL ? lr_backup_path(path) : NULL;
         gchar *msg = g_strdup_printf(
-            "修改已保存到 %s\n备份：%s.bak%s%s",
-            path != NULL ? path : "文件", path != NULL ? path : "",
+            "修改已保存到 %s\n备份：%s%s%s",
+            path != NULL ? path : "文件",
+            bak != NULL ? bak : "（原文件不可读，未生成备份）",
             notice != NULL ? "\n" : "", notice != NULL ? notice : "");
         dialog = gtk_message_dialog_new(
             GTK_WINDOW(mw->window), GTK_DIALOG_MODAL, GTK_MESSAGE_INFO,
@@ -132,6 +135,7 @@ on_save_changes(GtkWidget *widget, gpointer user_data)
                          G_CALLBACK(destroy_on_response), NULL);
         gtk_widget_show_all(dialog);
         g_free(msg);
+        g_free(bak);
         g_free(notice);
     }
 }

@@ -225,14 +225,37 @@ lr_path_allows_admin_write(const char *path)
     return ok;
 }
 
-/* 经 osascript 管理员授权写入：内容先落临时文件，授权命令仅做文件覆盖 */
+gchar *
+lr_backup_path(const char *path)
+{
+    const char *base = g_get_user_config_dir();
+    gchar *root;
+    const char *rel = path;
+    gchar *out;
+
+    if (base == NULL)
+        base = g_get_home_dir();
+    root = g_build_filename(base, "macos-regedit", "backups", NULL);
+    while (*rel == '/')
+        rel++;
+    out = g_build_filename(root, rel, NULL);
+    g_free(root);
+    {
+        gchar *with_ext = g_strconcat(out, ".bak", NULL);
+        g_free(out);
+        out = with_ext;
+    }
+    return out;
+}
+
+/* 经 osascript 管理员授权写入：内容先落临时文件，授权命令仅做原位覆盖 */
 static gboolean
 write_as_admin(const char *path, const char *content, GError **err)
 {
     GError *e = NULL;
     gchar *tmp;
     gint fd;
-    gchar *bak, *qpath, *qbak, *qtmp, *sh, *script;
+    gchar *qpath, *qtmp, *sh, *script;
     GSubprocess *proc;
     gboolean ok = FALSE;
 
@@ -264,19 +287,16 @@ write_as_admin(const char *path, const char *content, GError **err)
         return FALSE;
     }
 
-    /* 备份 + 原位覆盖（cat 重定向保留文件属主与权限） */
-    bak = g_strdup_printf("%s.bak", path);
+    /* 原位覆盖（cat 重定向保留文件属主与权限）；备份已在写盘前
+     * 由 lr_write_config_file 统一写入用户目录 */
     qpath = g_shell_quote(path);
-    qbak = g_shell_quote(bak);
     qtmp = g_shell_quote(tmp);
-    sh = g_strdup_printf("cp -f %s %s && cat < %s > %s", qpath, qbak, qtmp,
-                         qpath);
+    sh = g_strdup_printf("cat < %s > %s", qtmp, qpath);
     /* g_shell_quote 只用单引号，嵌入 AppleScript 双引号字符串是安全的 */
     script = g_strdup_printf("do shell script \"%s\" with administrator privileges",
                              sh);
     g_free(sh);
     g_free(qtmp);
-    g_free(qbak);
     g_free(qpath);
 
     proc = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_SILENCE |
@@ -304,7 +324,6 @@ write_as_admin(const char *path, const char *content, GError **err)
     g_object_unref(proc);
     g_unlink(tmp);
     g_free(tmp);
-    g_free(bak);
     return ok;
 }
 
@@ -323,21 +342,24 @@ lr_write_config_file(const char *path, const char *content, GError **err)
         return FALSE;
     }
 
-    /* 备份：尽力而为，失败不阻断写入 */
+    /* 备份到统一目录（用户目录，无需提权；原文件不可读则跳过） */
     {
-        gchar *bak = g_strdup_printf("%s.bak", path);
         gchar *old = NULL;
         gsize old_len = 0;
         GError *be = NULL;
 
         if (g_file_get_contents(path, &old, &old_len, &be))
         {
+            gchar *bak = lr_backup_path(path);
+            gchar *bak_dir = g_path_get_dirname(bak);
+            g_mkdir_with_parents(bak_dir, 0700);
             g_file_set_contents(bak, old, (gssize)old_len, &be);
             g_clear_error(&be);
+            g_free(bak_dir);
+            g_free(bak);
             g_free(old);
         }
         g_clear_error(&be);
-        g_free(bak);
     }
 
     ok = g_file_set_contents(path, content, -1, &e);

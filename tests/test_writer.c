@@ -323,25 +323,32 @@ void test_writer(void)
         TEST_ASSERT_STR_EQ(read_back, "A = 2\n");
         g_free(read_back);
 
-        /* 备份存在且为旧内容 */
+        /* 备份在统一备份目录且为旧内容；原文件旁不再生成 .bak */
         {
-            gchar *bak = g_strdup_printf("%s.bak", path);
+            gchar *bak = lr_backup_path(path);
             gchar *old = NULL;
+            gchar *side_bak = g_strdup_printf("%s.bak", path);
+
             TEST_ASSERT(g_file_get_contents(bak, &old, NULL, &err));
             g_clear_error(&err);
             TEST_ASSERT_STR_EQ(old, "A = 1\n");
             g_free(old);
+            TEST_ASSERT(!g_file_test(side_bak, G_FILE_TEST_EXISTS));
+            g_free(side_bak);
             g_free(bak);
         }
 
-        /* 清理 */
+        /* 清理（含统一备份目录中的文件） */
         {
-            gchar *bak = g_strdup_printf("%s.bak", path);
-            g_unlink(path);
+            gchar *bak = lr_backup_path(path);
+            gchar *bak_dir = g_path_get_dirname(bak);
             g_unlink(bak);
+            g_rmdir(bak_dir);
+            g_free(bak_dir);
             g_free(bak);
+            g_unlink(path);
+            g_rmdir(dir);
         }
-        g_rmdir(dir);
         g_free(dir);
         g_free(path);
     }
