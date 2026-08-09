@@ -9,5 +9,6 @@
 GdkPixbuf *lr_native_folder_icon(gint size);
 GdkPixbuf *lr_native_document_icon(gint size);
 GdkPixbuf *lr_native_computer_icon(gint size);
+GdkPixbuf *lr_native_imac_icon(gint size);
 
 #endif /* LR_UI_NATIVE_H */

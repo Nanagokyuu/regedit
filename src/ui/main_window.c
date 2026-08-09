@@ -1,6 +1,7 @@
 #include "ui/main_window.h"
 #include "ui/window_state.h"
 #include "ui/accent.h"
+#include "ui/menubar.h"
 #include "core/roots.h"
 #include "core/writer.h"
 
@@ -1021,10 +1022,73 @@ lr_main_window_new(void)
     /* 界面强调色跟随 macOS 系统主色调 */
     lr_accent_init();
 
+    /* 原生 macOS 系统菜单栏（与应用内菜单共存） */
+    lr_menubar_install(mw);
+
     /* 窗口显示（show_all）后主循环首个 idle 即把焦点给树视图 */
     g_idle_add(on_focus_tree_idle, mw);
 
     return mw;
+}
+
+/* ===== 原生 macOS 菜单栏动作桥 ===== */
+
+void lr_main_window_export_activate(LrMainWindow *mw)
+{
+    on_export(NULL, mw);
+}
+
+void lr_main_window_save_activate(LrMainWindow *mw)
+{
+    on_save_changes(NULL, mw);
+}
+
+void lr_main_window_copy_name_activate(LrMainWindow *mw)
+{
+    on_copy_item_name(NULL, mw);
+}
+
+void lr_main_window_refresh_activate(LrMainWindow *mw)
+{
+    on_refresh(NULL, mw);
+}
+
+void lr_main_window_about_activate(LrMainWindow *mw)
+{
+    on_about(NULL, mw->window);
+}
+
+void lr_main_window_quit_activate(LrMainWindow *mw)
+{
+    on_quit(NULL, mw->window);
+}
+
+void lr_main_window_add_favorite(LrMainWindow *mw)
+{
+    on_add_favorite(NULL, mw);
+}
+
+void lr_main_window_remove_favorite(LrMainWindow *mw)
+{
+    on_remove_favorite(NULL, mw);
+}
+
+void lr_main_window_open_favorite(LrMainWindow *mw, const char *name)
+{
+    gchar *path = favorites_path(name);
+
+    if (path != NULL)
+    {
+        open_path(mw, path, g_file_test(path, G_FILE_TEST_IS_DIR));
+        lr_tree_pane_reveal_path(mw->tree, path);
+        g_free(path);
+    }
+}
+
+GList *
+lr_main_window_favorites_list(void)
+{
+    return favorites_list();
 }
 
 GtkWidget *

@@ -77,3 +77,15 @@ lr_native_computer_icon(gint size)
     NSImage *image = [NSImage imageNamed:NSImageNameComputer];
     return pixbuf_from_nsimage(image, size);
 }
+
+GdkPixbuf *
+lr_native_imac_icon(gint size)
+{
+    /* iMac 图标：用于「计算机」根节点，更贴近 Windows「此电脑」的形态。
+     * 新版 SDK 已移除 NSImageNameIMac 常量，按文档约定用字符串名
+     * （常量名去掉 ImageName 前缀）运行时解析，失败回退通用电脑图标 */
+    NSImage *image = [NSImage imageNamed:@"NSiMac"];
+    if (image == nil)
+        image = [NSImage imageNamed:NSImageNameComputer];
+    return pixbuf_from_nsimage(image, size);
+}
