@@ -57,6 +57,45 @@ check_render(const char *content, const char *new_data, const char *expect,
     lr_config_file_free(file);
 }
 
+/* 渲染并断言：把内容中指定 key 的项改为 new_data 后渲染（keyword 格式需要
+ * 至少一条非注释行才会被嗅探识别，故内容需含锚点行）。 */
+static void
+check_render_key(const char *content, const char *key, const char *new_data,
+                 const char *expect)
+{
+    LrConfigFile *file = parse_content(content);
+    LrConfigItem *item = NULL;
+    guint skipped = 999;
+    gchar *out;
+    guint i;
+
+    TEST_ASSERT(file != NULL && file->parsed);
+    for (i = 0; i < file->items->len; i++)
+    {
+        LrConfigItem *it = g_ptr_array_index(file->items, i);
+        if (g_strcmp0(it->key, key) == 0)
+        {
+            item = it;
+            break;
+        }
+    }
+    TEST_ASSERT(item != NULL);
+    if (item == NULL)
+    {
+        lr_config_file_free(file);
+        return;
+    }
+
+    g_free(item->data);
+    item->data = g_strdup(new_data);
+
+    out = lr_render_items_text(content, file->items, &skipped);
+    TEST_ASSERT_STR_EQ(out, expect);
+    TEST_ASSERT(skipped == 0);
+    g_free(out);
+    lr_config_file_free(file);
+}
+
 void test_writer(void)
 {
     /* 1. INI：修改值，保留缩进/引号/行内注释 */
@@ -119,6 +158,148 @@ void test_writer(void)
         TEST_ASSERT(out != NULL);
         TEST_ASSERT_STR_EQ(out, "x = 1\n"); /* 内容未变 */
         TEST_ASSERT(skipped == 1);
+        g_free(out);
+        lr_config_file_free(file);
+    }
+
+    /* 5.1 回归（ssh_config 事故）：注释行 # 后有空白，改值不得伤及关键字 */
+    check_render_key("Include anchor\n#   ForwardAgent no\n", "ForwardAgent",
+                     "NEW", "Include anchor\n#   ForwardAgent NEW\n");
+    check_render_key("Include anchor\n#   PasswordAuthentication yes\n",
+                     "PasswordAuthentication", "no",
+                     "Include anchor\n#   PasswordAuthentication no\n");
+    check_render_key("Include anchor\n#   IdentityFile ~/.ssh/id_rsa\n",
+                     "IdentityFile", "~/.ssh/id_other",
+                     "Include anchor\n#   IdentityFile ~/.ssh/id_other\n");
+    check_render_key("Include anchor\n# Host *\n", "Host", "foo",
+                     "Include anchor\n# Host foo\n");
+
+    /* 5.2 回归：带缩进的注释行改值（\t# Key value） */
+    check_render_key("Include anchor\n\t# GSSAPIAuthentication yes\n",
+                     "GSSAPIAuthentication", "no",
+                     "Include anchor\n\t# GSSAPIAuthentication no\n");
+
+    /* 5.3 回归：启用 #   Port 22（# 后有空白）→ 去 # 保留缩进、值正确 */
+    {
+        const char *content = "Include anchor\n#   Port 22\n";
+        LrConfigFile *file = parse_content(content);
+        LrConfigItem *port = NULL;
+        gchar *out;
+        guint i;
+
+        for (i = 0; i < file->items->len; i++)
+        {
+            LrConfigItem *it = g_ptr_array_index(file->items, i);
+            if (g_strcmp0(it->key, "Port") == 0)
+            {
+                port = it;
+                break;
+            }
+        }
+        TEST_ASSERT(port != NULL);
+        TEST_ASSERT(!port->enabled);
+        port->enabled = TRUE;
+        out = lr_render_items_text(content, file->items, NULL);
+        TEST_ASSERT_STR_EQ(out, "Include anchor\n   Port 22\n");
+        g_free(out);
+        lr_config_file_free(file);
+    }
+
+    /* 5.4 回归：启用 + 改值 */
+    {
+        const char *content = "Include anchor\n#   Port 22\n";
+        LrConfigFile *file = parse_content(content);
+        LrConfigItem *port = NULL;
+        gchar *out;
+        guint i;
+
+        for (i = 0; i < file->items->len; i++)
+        {
+            LrConfigItem *it = g_ptr_array_index(file->items, i);
+            if (g_strcmp0(it->key, "Port") == 0)
+            {
+                port = it;
+                break;
+            }
+        }
+        TEST_ASSERT(port != NULL);
+        port->enabled = TRUE;
+        g_free(port->data);
+        port->data = g_strdup("2222");
+        out = lr_render_items_text(content, file->items, NULL);
+        TEST_ASSERT_STR_EQ(out, "Include anchor\n   Port 2222\n");
+        g_free(out);
+        lr_config_file_free(file);
+    }
+
+    /* 5.5 回归：带缩进的注释行启用（只剥标记、保留缩进） */
+    {
+        const char *content = "Include anchor\n\t# GSSAPIAuthentication yes\n";
+        LrConfigFile *file = parse_content(content);
+        LrConfigItem *item = NULL;
+        gchar *out;
+        guint i;
+
+        for (i = 0; i < file->items->len; i++)
+        {
+            LrConfigItem *it = g_ptr_array_index(file->items, i);
+            if (g_strcmp0(it->key, "GSSAPIAuthentication") == 0)
+            {
+                item = it;
+                break;
+            }
+        }
+        TEST_ASSERT(item != NULL);
+        item->enabled = TRUE;
+        out = lr_render_items_text(content, file->items, NULL);
+        TEST_ASSERT_STR_EQ(out, "Include anchor\n\t GSSAPIAuthentication yes\n");
+        g_free(out);
+        lr_config_file_free(file);
+    }
+
+    /* 5.6 回归（本次事故最小复现）：真实 ssh_config 片段，无编辑渲染必须
+     * 逐字节还原 —— 原实现对被注释的单 token 行会造成关键字损坏 */
+    {
+        const char *content =
+            "Include /etc/ssh/ssh_config.d/*\n"
+            "\n"
+            "# Host *\n"
+            "#   ForwardAgent no\n"
+            "#   ForwardX11 no\n"
+            "#   PasswordAuthentication yes\n"
+            "#   HostbasedAuthentication no\n"
+            "#   GSSAPIAuthentication no\n"
+            "#   GSSAPIDelegateCredentials no\n"
+            "#   BatchMode no\n"
+            "#   CheckHostIP no\n"
+            "#   AddressFamily any\n"
+            "#   ConnectTimeout 0\n"
+            "#   StrictHostKeyChecking ask\n"
+            "#   IdentityFile ~/.ssh/id_rsa\n"
+            "#   IdentityFile ~/.ssh/id_dsa\n"
+            "#   IdentityFile ~/.ssh/id_ecdsa\n"
+            "#   IdentityFile ~/.ssh/id_ed25519\n"
+            "#   Port 22\n"
+            "#   Ciphers aes128-ctr,aes192-ctr,aes256-ctr,aes128-cbc,3des-cbc\n"
+            "#   MACs hmac-md5,hmac-sha1,umac-64@openssh.com\n"
+            "#   EscapeChar ~\n"
+            "#   Tunnel no\n"
+            "#   TunnelDevice any:any\n"
+            "#   PermitLocalCommand no\n"
+            "#   VisualHostKey no\n"
+            "#   ProxyCommand ssh -q -W %h:%p gateway.example.com\n"
+            "#   RekeyLimit 1G 1h\n"
+            "#   UserKnownHostsFile ~/.ssh/known_hosts.d/%k\n";
+        LrConfigFile *file = parse_content(content);
+        guint skipped = 999;
+        gchar *out;
+
+        TEST_ASSERT(file->parsed);
+        TEST_ASSERT(file->items->len > 0);
+        out = lr_render_items_text(content, file->items, &skipped);
+        TEST_ASSERT(out != NULL);
+        TEST_ASSERT_STR_EQ(out, content);
+        TEST_ASSERT(skipped == 0);
         g_free(out);
         lr_config_file_free(file);
     }

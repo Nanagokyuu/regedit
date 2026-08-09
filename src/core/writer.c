@@ -40,11 +40,19 @@ rebuild_value_text(const char *raw_value, const char *new_data)
     return out;
 }
 
-/* 行首注释前缀长度（#… / ;… / //） */
+/* 注释标记长度（#… / ;… / //；跳过行首空白后检测），无标记返回 0。
+ * *lead 输出行首空白数（可为 NULL）。 */
 static gsize
-comment_prefix_len(const char *s)
+comment_prefix_len(const char *s, gsize *lead_out)
 {
+    gsize lead = 0;
     gsize n = 0;
+
+    while (s[lead] == ' ' || s[lead] == '\t')
+        lead++;
+    if (lead_out != NULL)
+        *lead_out = lead;
+    s += lead;
 
     if (s[0] == '#')
     {
@@ -68,7 +76,8 @@ static char *
 rebuild_line(LrConfigItem *item)
 {
     const gchar *rl = item->raw_line;
-    gsize prefix = comment_prefix_len(rl);
+    gsize lead = 0;
+    gsize prefix = comment_prefix_len(rl, &lead);
     gboolean was_enabled = (prefix == 0);
     gboolean now_enabled = item->enabled;
     gsize voff = item->value_off;
@@ -80,9 +89,12 @@ rebuild_line(LrConfigItem *item)
 
     if (now_enabled && !was_enabled)
     {
-        /* 启用：去掉行首注释前缀，值偏移随之左移 */
-        line = g_strdup(rl + prefix);
-        voff -= prefix;
+        /* 启用：只剥掉注释标记、保留行首缩进，值偏移随之左移 */
+        GString *l = g_string_new(NULL);
+        g_string_append_len(l, rl, lead);
+        g_string_append(l, rl + lead + prefix);
+        line = g_string_free(l, FALSE);
+        voff = voff >= prefix ? voff - prefix : 0;
     }
     else if (!now_enabled && was_enabled)
     {

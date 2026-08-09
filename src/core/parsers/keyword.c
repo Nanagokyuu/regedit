@@ -39,6 +39,34 @@ has_non_ascii(const char *s)
     return FALSE;
 }
 
+/* 在原始行中定位值起点（写回用）：
+ * 跳过行首空白 → 注释标记（#/; 串或 //）→ 空白 → 关键字 → 空白。
+ * 不能复用解析缓冲区的指针偏移：注释行经 g_strstrip 子串原地左移后，
+ * 缓冲区布局与原始行不一致（# 与关键字之间的空白被吞掉）。 */
+static gsize
+locate_value_offset(const char *line, const char *key)
+{
+    const char *p = line;
+
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (*p == '#' || *p == ';')
+    {
+        while (*p == '#' || *p == ';')
+            p++;
+    }
+    else if (p[0] == '/' && p[1] == '/')
+    {
+        p += 2;
+    }
+    while (*p == ' ' || *p == '\t')
+        p++;
+    p += strlen(key);
+    while (*p == ' ' || *p == '\t')
+        p++;
+    return (gsize)(p - line);
+}
+
 gboolean
 lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
 {
@@ -59,7 +87,6 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
     for (linep = lines; linep != NULL && *linep != NULL; linep++, line_index++)
     {
         gchar *raw_orig; /* 原始行（含首尾空白），用于写回 */
-        gsize lead = 0;
         char *line;
         char *content;
         char *space;
@@ -67,8 +94,6 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
         gboolean commented = FALSE;
 
         raw_orig = g_strdup(*linep);
-        while ((*linep)[lead] == ' ' || (*linep)[lead] == '\t')
-            lead++;
         line = g_strstrip(*linep);
 
         if (*line == '\0')
@@ -154,11 +179,10 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
                 key, norm, lr_value_detect_type(norm), NULL, pending_comment);
             item->enabled = !commented;
 
-            /* 写回定位信息（value 指向去空白后的行缓冲区内部；
-             * 偏移加上行首空白即换算到原始行） */
+            /* 写回定位信息：值偏移直接在原始行上定位（见 locate_value_offset） */
             item->raw_line = raw_orig;
             item->line_index = line_index;
-            item->value_off = lead + (gsize)(value - *linep);
+            item->value_off = locate_value_offset(raw_orig, key);
             item->raw_value = g_strdup(value);
 
             g_ptr_array_add(file->items, item);
