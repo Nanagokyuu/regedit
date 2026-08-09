@@ -1,5 +1,6 @@
 #include "ui/value_pane.h"
 #include "core/format.h"
+#include "core/writer.h"
 
 #include <string.h>
 #include <json-glib/json-glib.h>
@@ -14,6 +15,7 @@ enum
     COL_TYPE,
     COL_DATA,
     COL_COMMENT,
+    COL_ITEM_IDX, /* 隐藏列：行式配置项在 file->items 中的下标（-1=节/新建行） */
     N_COLS
 };
 
@@ -44,6 +46,11 @@ struct _LrValuePane
     char *current_basename; /* 当前配置文件 basename（用于 man 5 查询） */
     char *current_name;     /* 当前选中配置项名（用于过滤段落） */
     GHashTable *man_pages;  /* basename → ManPage*（整页文本 + 是否有页） */
+
+    /* 写回支持：表格加载期间保留解析结果与原始内容 */
+    LrConfigFile *file; /* 已解析的配置（含每项的写回定位信息） */
+    gchar *content;     /* 加载时的原始文件内容（渲染基准） */
+    gchar *path;        /* 当前配置文件路径 */
 };
 
 /* 一个配置文件的 man 页缓存（整页文本 + 是否存在该页） */
@@ -489,6 +496,16 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
     GError *error = NULL;
     LrConfigFormat fmt;
 
+    /* 清理上一份文件的写回状态 */
+    if (self->file != NULL)
+    {
+        lr_config_file_free(self->file);
+        self->file = NULL;
+    }
+    g_clear_pointer(&self->content, g_free);
+    g_clear_pointer(&self->path, g_free);
+    gtk_tree_store_clear(self->store);
+
     g_free(self->current_basename);
     self->current_basename = g_path_get_basename(path);
 
@@ -512,7 +529,7 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
         return;
     }
 
-    /* JSON：以树形列表展示 */
+    /* JSON：以树形列表展示（不支持写回） */
     if (fmt == LR_FORMAT_JSON)
     {
         lr_value_pane_load_json(self, content, len);
@@ -531,9 +548,11 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
             lr_config_file_free(file);
             return;
         }
-        g_free(content);
 
-        gtk_tree_store_clear(self->store);
+        /* 保留解析结果与原始内容，供保存写回使用 */
+        self->file = file;
+        self->content = content;
+        self->path = g_strdup(path);
 
         /* 按节路径（:: 分隔）逐级创建可展开节点：
          * INI/systemd 单段节 → [节名]；apt 嵌套路径 → 每段一个节点 */
@@ -580,6 +599,7 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
                                                COL_TYPE, "Section",
                                                COL_DATA, "",
                                                COL_COMMENT, "",
+                                               COL_ITEM_IDX, -1,
                                                -1);
                             node = g_memdup2(&sit, sizeof(GtkTreeIter));
                             g_hash_table_insert(nodes, g_strdup(cur->str),
@@ -600,6 +620,7 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
                                    COL_TYPE, lr_value_type_name(item->type),
                                    COL_DATA, item->data,
                                    COL_COMMENT, item->comment != NULL ? item->comment : "",
+                                   COL_ITEM_IDX, (gint)i,
                                    -1);
             }
 
@@ -610,15 +631,119 @@ void lr_value_pane_load_file(LrValuePane *self, const char *path)
         gtk_tree_view_expand_all(self->view);
 
         gtk_stack_set_visible_child_name(GTK_STACK(self->stack), "table");
-        lr_config_file_free(file);
     }
 }
 
 void lr_value_pane_clear(LrValuePane *self)
 {
+    if (self->file != NULL)
+    {
+        lr_config_file_free(self->file);
+        self->file = NULL;
+    }
+    g_clear_pointer(&self->content, g_free);
+    g_clear_pointer(&self->path, g_free);
     gtk_tree_store_clear(self->store);
     gtk_tree_store_clear(self->json_store);
     gtk_stack_set_visible_child_name(GTK_STACK(self->stack), "empty");
+}
+
+const char *
+lr_value_pane_get_path(LrValuePane *self)
+{
+    return self->path;
+}
+
+/* 保存：把表格编辑（数据/启用列）收集回解析结果 */
+typedef struct
+{
+    LrConfigFile *file;
+    guint skipped_new; /* 新建行（无法定位到原文件行） */
+} SaveCtx;
+
+static gboolean
+collect_edits(GtkTreeModel *model, GtkTreePath *path, GtkTreeIter *iter,
+              gpointer data)
+{
+    SaveCtx *ctx = data;
+    gint idx = -1;
+    gchar *data_str = NULL;
+    gchar *enabled_str = NULL;
+    gchar *type_str = NULL;
+    (void)path;
+
+    gtk_tree_model_get(model, iter, COL_ITEM_IDX, &idx, COL_DATA, &data_str,
+                       COL_ENABLED, &enabled_str, COL_TYPE, &type_str, -1);
+
+    if (idx >= 0 && idx < (gint)ctx->file->items->len)
+    {
+        LrConfigItem *item = g_ptr_array_index(ctx->file->items, idx);
+        g_free(item->data);
+        item->data = g_strdup(data_str != NULL ? data_str : "");
+        item->enabled = g_strcmp0(enabled_str, "true") == 0;
+    }
+    else if (g_strcmp0(type_str, "Section") != 0)
+    {
+        ctx->skipped_new++; /* 新建行：写回时跳过 */
+    }
+
+    g_free(data_str);
+    g_free(enabled_str);
+    g_free(type_str);
+    return FALSE;
+}
+
+gboolean
+lr_value_pane_save(LrValuePane *self, char **notice, GError **err)
+{
+    SaveCtx ctx;
+    gchar *out;
+    guint skipped_render = 0;
+    gboolean ok;
+
+    if (notice != NULL)
+        *notice = NULL;
+
+    if (self->file == NULL || self->path == NULL || !self->file->parsed)
+    {
+        g_set_error_literal(err, G_FILE_ERROR, G_FILE_ERROR_INVAL,
+                            "当前没有可保存的配置文件。");
+        return FALSE;
+    }
+
+    ctx.file = self->file;
+    ctx.skipped_new = 0;
+    gtk_tree_model_foreach(GTK_TREE_MODEL(self->store), collect_edits, &ctx);
+
+    out = lr_render_items_text(self->content, self->file->items,
+                               &skipped_render);
+    if (out == NULL)
+    {
+        g_set_error_literal(err, G_FILE_ERROR, G_FILE_ERROR_INVAL,
+                            "当前配置没有可写回的配置项。");
+        return FALSE;
+    }
+
+    ok = lr_write_config_file(self->path, out, err);
+    g_free(out);
+    if (!ok)
+        return FALSE;
+
+    if (notice != NULL && (ctx.skipped_new > 0 || skipped_render > 0))
+    {
+        GString *n = g_string_new(NULL);
+        if (ctx.skipped_new > 0)
+            g_string_append_printf(n, "新建的 %u 行不在原文件位置，未写盘。",
+                                   ctx.skipped_new);
+        if (skipped_render > 0)
+            g_string_append_printf(n, "%s%u 项非行式配置无法写回，修改未保存。",
+                                   n->len > 0 ? "\n" : "", skipped_render);
+        *notice = g_string_free(n, FALSE);
+    }
+
+    /* 重新加载以刷新（解析器会重新计算写回定位） */
+    lr_value_pane_load_file(self, self->path);
+    return TRUE;
 }
 
 /* 追加一列文本列：title 表头，col 模型列，expand 是否随窗口扩展填满剩余空间，
@@ -845,7 +970,7 @@ on_new_value(GtkMenuItem *item, gpointer user_data)
     gtk_tree_store_append(self->store, &iter, NULL);
     gtk_tree_store_set(self->store, &iter, COL_ENABLED, "true", COL_NAME,
                        def_name, COL_TYPE, type, COL_DATA, def_data,
-                       COL_COMMENT, "", -1);
+                       COL_COMMENT, "", COL_ITEM_IDX, -1, -1);
 }
 
 /* 新建 → 子菜单：列出所有可新建的类型（点击即新建一行） */
@@ -1036,7 +1161,7 @@ lr_value_pane_new(void)
 
     self->store = gtk_tree_store_new(N_COLS, G_TYPE_STRING, G_TYPE_STRING,
                                      G_TYPE_STRING, G_TYPE_STRING,
-                                     G_TYPE_STRING);
+                                     G_TYPE_STRING, G_TYPE_INT);
     self->view = GTK_TREE_VIEW(gtk_tree_view_new_with_model(
         GTK_TREE_MODEL(self->store)));
     g_object_unref(self->store);
@@ -1152,6 +1277,10 @@ void lr_value_pane_free(LrValuePane *self)
 {
     if (self == NULL)
         return;
+    if (self->file != NULL)
+        lr_config_file_free(self->file);
+    g_free(self->content);
+    g_free(self->path);
     g_free(self->current_basename);
     g_free(self->current_name);
     g_hash_table_destroy(self->man_pages);

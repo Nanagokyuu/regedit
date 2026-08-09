@@ -21,9 +21,11 @@ char *lr_strip_inline_comment(const char *value, char **comment_out);
 /*
  * 将 "key=value" 按给定分隔符集合（如 "=:", "=", "=: \t"）拆分为键与值。
  * 均去除两侧空白并新分配。成功返回 TRUE。
+ * value_off 非 NULL 时输出值在 line 中的起始字节偏移（写回定位用）。
  */
 gboolean lr_split_key_value(const char *line, const char *delims,
-                            char **key_out, char **value_out);
+                            char **key_out, char **value_out,
+                            gsize *value_off);
 
 /* * 判断一行是否为注释行（# / ; / // 开头），若是则将说明文字
  * （剥离前缀并去空白）替换到 *pending，返回 TRUE；否则返回 FALSE。

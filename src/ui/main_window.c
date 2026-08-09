@@ -12,6 +12,7 @@ struct _LrMainWindow
     LrValuePane *value;
     GtkWidget *location_entry;
     GtkWidget *location_bar;  /* 地址栏容器（查看→地址栏 切换） */
+    GtkAccelGroup *accel;     /* 菜单快捷键（Ctrl+S 保存修改） */
     char *current_path;       /* 当前打开/选中的路径 */
     char *pending_path;       /* 恢复状态时待定位的路径 */
     LrWindowState *win_state; /* 窗口几何与上次路径状态 */
@@ -93,6 +94,46 @@ on_copy_item_name(GtkWidget *widget, gpointer user_data)
         return;
     clip = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
     gtk_clipboard_set_text(clip, mw->current_path, -1);
+}
+
+/* 编辑→保存修改：写回文件（自动备份，权限不足时经 sudo 提权） */
+static void
+on_save_changes(GtkWidget *widget, gpointer user_data)
+{
+    LrMainWindow *mw = user_data;
+    GError *err = NULL;
+    gchar *notice = NULL;
+    GtkWidget *dialog;
+    (void)widget;
+
+    if (!lr_value_pane_save(mw->value, &notice, &err))
+    {
+        dialog = gtk_message_dialog_new(
+            GTK_WINDOW(mw->window), GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR,
+            GTK_BUTTONS_OK, "保存失败：%s",
+            err != NULL ? err->message : "未知错误");
+        g_clear_error(&err);
+        g_signal_connect(dialog, "response",
+                         G_CALLBACK(destroy_on_response), NULL);
+        gtk_widget_show_all(dialog);
+        return;
+    }
+
+    {
+        const char *path = lr_value_pane_get_path(mw->value);
+        gchar *msg = g_strdup_printf(
+            "修改已保存到 %s\n备份：%s.bak%s%s",
+            path != NULL ? path : "文件", path != NULL ? path : "",
+            notice != NULL ? "\n" : "", notice != NULL ? notice : "");
+        dialog = gtk_message_dialog_new(
+            GTK_WINDOW(mw->window), GTK_DIALOG_MODAL, GTK_MESSAGE_INFO,
+            GTK_BUTTONS_OK, "%s", msg);
+        g_signal_connect(dialog, "response",
+                         G_CALLBACK(destroy_on_response), NULL);
+        gtk_widget_show_all(dialog);
+        g_free(msg);
+        g_free(notice);
+    }
 }
 
 static void
@@ -692,6 +733,12 @@ build_menubar(LrMainWindow *mw)
     g_signal_connect(item, "activate", G_CALLBACK(on_copy_item_name), mw);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
 
+    item = gtk_menu_item_new_with_label("保存修改");
+    g_signal_connect(item, "activate", G_CALLBACK(on_save_changes), mw);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    gtk_widget_add_accelerator(item, "activate", mw->accel, GDK_KEY_s,
+                               GDK_CONTROL_MASK, GTK_ACCEL_VISIBLE);
+
     item = gtk_separator_menu_item_new();
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
 
@@ -929,6 +976,8 @@ lr_main_window_new(void)
     gtk_window_set_title(GTK_WINDOW(mw->window), "注册表编辑器");
     gtk_window_set_default_size(GTK_WINDOW(mw->window), 920, 600);
     gtk_window_set_position(GTK_WINDOW(mw->window), GTK_WIN_POS_CENTER);
+    mw->accel = gtk_accel_group_new();
+    gtk_window_add_accel_group(GTK_WINDOW(mw->window), mw->accel);
     g_signal_connect(mw->window, "destroy",
                      G_CALLBACK(on_window_destroy), mw);
     g_signal_connect(mw->window, "configure-event",

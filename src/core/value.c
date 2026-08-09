@@ -108,6 +108,8 @@ void lr_config_item_free(LrConfigItem *item)
     g_free(item->data);
     g_free(item->section);
     g_free(item->comment);
+    g_free(item->raw_line);
+    g_free(item->raw_value);
     g_free(item);
 }
 

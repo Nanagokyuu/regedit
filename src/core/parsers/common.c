@@ -64,13 +64,16 @@ lr_strip_inline_comment(const char *value, char **comment_out)
 
 gboolean
 lr_split_key_value(const char *line, const char *delims,
-                   char **key_out, char **value_out)
+                   char **key_out, char **value_out, gsize *value_off)
 {
     const char *p;
+    const char *v;
     gboolean in_quotes = FALSE;
 
     *key_out = NULL;
     *value_out = NULL;
+    if (value_off != NULL)
+        *value_off = 0;
 
     if (line == NULL)
         return FALSE;
@@ -88,8 +91,15 @@ lr_split_key_value(const char *line, const char *delims,
     if (*p == '\0')
         return FALSE; /* 未找到分隔符 */
 
+    /* 跳过值前的空白，定位值起点 */
+    v = p + 1;
+    while (*v == ' ' || *v == '\t')
+        v++;
+
     *key_out = g_strstrip(g_strndup(line, (gsize)(p - line)));
-    *value_out = g_strstrip(g_strdup(p + 1));
+    *value_out = g_strstrip(g_strdup(v));
+    if (value_off != NULL)
+        *value_off = (gsize)(v - line);
 
     if (**key_out == '\0')
     {
@@ -142,6 +152,7 @@ lr_parse_section_kv(const char *content, gsize length, LrConfigFile *file)
     gchar **linep;
     char *section = NULL;
     char *pending_comment = NULL;
+    guint line_index = 0;
 
     (void)length;
     if (content == NULL)
@@ -152,16 +163,29 @@ lr_parse_section_kv(const char *content, gsize length, LrConfigFile *file)
 
     lines = g_strsplit(content, "\n", -1);
 
-    for (linep = lines; linep != NULL && *linep != NULL; linep++)
+    for (linep = lines; linep != NULL && *linep != NULL; linep++, line_index++)
     {
-        char *line = g_strstrip(*linep);
+        gchar *raw_orig; /* 原始行（含首尾空白），用于写回 */
+        gsize lead = 0;
+        char *line;
+
+        raw_orig = g_strdup(*linep);
+        while ((*linep)[lead] == ' ' || (*linep)[lead] == '\t')
+            lead++;
+        line = g_strstrip(*linep);
 
         if (*line == '\0')
+        {
+            g_free(raw_orig);
             continue;
+        }
 
         /* 注释行 */
         if (lr_capture_comment(line, &pending_comment))
+        {
+            g_free(raw_orig);
             continue;
+        }
 
         /* 节 */
         if (line[0] == '[')
@@ -172,14 +196,19 @@ lr_parse_section_kv(const char *content, gsize length, LrConfigFile *file)
                 g_free(section);
                 section = g_strndup(line + 1, (gsize)(close - line - 1));
             }
+            g_free(raw_orig);
             continue;
         }
 
         /* 键值对 */
         {
             char *key = NULL, *raw_value = NULL;
-            if (!lr_split_key_value(line, "=:", &key, &raw_value))
+            gsize value_off = 0;
+            if (!lr_split_key_value(line, "=:", &key, &raw_value, &value_off))
+            {
+                g_free(raw_orig);
                 continue;
+            }
 
             char *inline_comment = NULL;
             char *value = lr_strip_inline_comment(raw_value, &inline_comment);
@@ -194,6 +223,12 @@ lr_parse_section_kv(const char *content, gsize length, LrConfigFile *file)
                 g_free(item->comment);
                 item->comment = merged;
             }
+
+            /* 写回定位信息（偏移换算到含行首空白的原始行） */
+            item->raw_line = raw_orig;
+            item->line_index = line_index;
+            item->value_off = lead + value_off;
+            item->raw_value = g_strdup(raw_value);
 
             g_ptr_array_add(file->items, item);
             file->parsed = TRUE;

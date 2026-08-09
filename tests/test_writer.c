@@ -1,0 +1,192 @@
+#include "test_runner.h"
+#include "core/writer.h"
+#include "core/format.h"
+
+#include <glib/gstdio.h>
+
+/* 解析内存内容并返回 file（调用者释放） */
+static LrConfigFile *
+parse_content(const char *content)
+{
+    gchar *path = g_build_filename(g_get_tmp_dir(), "lr-writer-test.cfg", NULL);
+    LrConfigFile *file = lr_parse_config_content(path, content, strlen(content));
+    g_free(path);
+    return file;
+}
+
+/* 渲染并断言结果：把第一个可写回项的值改为 new_data 后渲染 */
+static void
+check_render(const char *content, const char *new_data, const char *expect,
+             guint expect_skipped)
+{
+    LrConfigFile *file = parse_content(content);
+    guint skipped = 999;
+    gchar *out;
+
+    TEST_ASSERT(file != NULL);
+    TEST_ASSERT(file->parsed);
+    TEST_ASSERT(file->items->len > 0);
+
+    /* 找到第一个可写回项，模拟编辑 */
+    LrConfigItem *item = NULL;
+    guint i;
+    for (i = 0; i < file->items->len; i++)
+    {
+        LrConfigItem *it = g_ptr_array_index(file->items, i);
+        if (it->raw_line != NULL)
+        {
+            item = it;
+            break;
+        }
+    }
+    TEST_ASSERT(item != NULL);
+    if (item == NULL)
+    {
+        lr_config_file_free(file);
+        return;
+    }
+
+    g_free(item->data);
+    item->data = g_strdup(new_data);
+
+    out = lr_render_items_text(content, file->items, &skipped);
+    TEST_ASSERT(out != NULL);
+    TEST_ASSERT_STR_EQ(out, expect);
+    TEST_ASSERT(skipped == expect_skipped);
+    g_free(out);
+    lr_config_file_free(file);
+}
+
+void test_writer(void)
+{
+    /* 1. INI：修改值，保留缩进/引号/行内注释 */
+    check_render(
+        "[main]\n"
+        "  key = \"hello world\" # 说明\n",
+        "bye",
+        "[main]\n"
+        "  key = \"bye\" # 说明\n",
+        0);
+
+    /* 2. 扁平 KV：修改值（kv 分隔符含空白，值内不出现 = 时无歧义） */
+    check_render("FOO=bar\n", "baz", "FOO=baz\n", 0);
+
+    /* 3. keyword：禁用项启用（去掉 #） */
+    {
+        const char *content = "#Port 22\nHostKeyAlgorithms ssh-ed25519\n";
+        LrConfigFile *file = parse_content(content);
+        LrConfigItem *port = g_ptr_array_index(file->items, 0);
+        guint skipped = 999;
+        gchar *out;
+
+        TEST_ASSERT(file->items->len == 2);
+        TEST_ASSERT(!port->enabled);
+        port->enabled = TRUE;
+        out = lr_render_items_text(content, file->items, &skipped);
+        TEST_ASSERT_STR_EQ(out, "Port 22\nHostKeyAlgorithms ssh-ed25519\n");
+        TEST_ASSERT(skipped == 0);
+        g_free(out);
+        lr_config_file_free(file);
+    }
+
+    /* 4. keyword：启用项禁用（行首加 #） */
+    {
+        const char *content = "Port 22\n";
+        LrConfigFile *file = parse_content(content);
+        LrConfigItem *port = g_ptr_array_index(file->items, 0);
+        gchar *out;
+
+        port->enabled = FALSE;
+        out = lr_render_items_text(content, file->items, NULL);
+        TEST_ASSERT_STR_EQ(out, "#Port 22\n");
+        g_free(out);
+        lr_config_file_free(file);
+    }
+
+    /* 5. 无可写回项（如树形项）时全部跳过并计数 */
+    {
+        LrConfigFile *file = lr_config_file_new("/tmp/none");
+        guint skipped = 0;
+        gchar *out;
+
+        /* 手工构造一个 raw_line == NULL 的项 */
+        LrConfigItem *item = lr_config_item_new("x", "1", LR_VALUE_NUMBER,
+                                                NULL, NULL);
+        g_ptr_array_add(file->items, item);
+        file->parsed = TRUE;
+
+        out = lr_render_items_text("x = 1\n", file->items, &skipped);
+        TEST_ASSERT(out != NULL);
+        TEST_ASSERT_STR_EQ(out, "x = 1\n"); /* 内容未变 */
+        TEST_ASSERT(skipped == 1);
+        g_free(out);
+        lr_config_file_free(file);
+    }
+
+    /* 6. 写盘：直接写 + 备份 */
+    {
+        gchar *dir = g_build_filename(g_get_tmp_dir(), "lr-writer-disk-test", NULL);
+        gchar *path = g_build_filename(dir, "sample.cfg", NULL);
+        GError *err = NULL;
+        gchar *read_back = NULL;
+
+        g_mkdir_with_parents(dir, 0700);
+        TEST_ASSERT(g_file_set_contents(path, "A = 1\n", -1, &err));
+        g_clear_error(&err);
+
+        TEST_ASSERT(lr_write_config_file(path, "A = 2\n", &err));
+        g_clear_error(&err);
+
+        TEST_ASSERT(g_file_get_contents(path, &read_back, NULL, &err));
+        g_clear_error(&err);
+        TEST_ASSERT_STR_EQ(read_back, "A = 2\n");
+        g_free(read_back);
+
+        /* 备份存在且为旧内容 */
+        {
+            gchar *bak = g_strdup_printf("%s.bak", path);
+            gchar *old = NULL;
+            TEST_ASSERT(g_file_get_contents(bak, &old, NULL, &err));
+            g_clear_error(&err);
+            TEST_ASSERT_STR_EQ(old, "A = 1\n");
+            g_free(old);
+            g_free(bak);
+        }
+
+        /* 清理 */
+        {
+            gchar *bak = g_strdup_printf("%s.bak", path);
+            g_unlink(path);
+            g_unlink(bak);
+            g_free(bak);
+        }
+        g_rmdir(dir);
+        g_free(dir);
+        g_free(path);
+    }
+
+    /* 7. 管理员写路径白名单 */
+    {
+        TEST_ASSERT(!lr_path_allows_admin_write(NULL));
+        TEST_ASSERT(!lr_path_allows_admin_write("/tmp/whatever"));
+        TEST_ASSERT(!lr_path_allows_admin_write("/etc"));
+        {
+            gchar *tmp = g_build_filename(g_get_tmp_dir(), "lr-admin-test", NULL);
+            GError *err = NULL;
+            g_file_set_contents(tmp, "x\n", -1, &err);
+            g_clear_error(&err);
+            TEST_ASSERT(!lr_path_allows_admin_write(tmp));
+            g_unlink(tmp);
+            g_free(tmp);
+        }
+        /* 位于 /etc 内的普通文件允许 */
+        {
+            gchar *real = realpath("/etc/hosts", NULL);
+            if (real != NULL)
+            {
+                TEST_ASSERT(lr_path_allows_admin_write("/etc/hosts"));
+                g_free(real);
+            }
+        }
+    }
+}

@@ -45,6 +45,7 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
     gchar **lines = NULL;
     gchar **linep;
     char *pending_comment = NULL;
+    guint line_index = 0;
 
     (void)length;
     if (content == NULL)
@@ -55,16 +56,26 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
 
     lines = g_strsplit(content, "\n", -1);
 
-    for (linep = lines; linep != NULL && *linep != NULL; linep++)
+    for (linep = lines; linep != NULL && *linep != NULL; linep++, line_index++)
     {
-        char *line = g_strstrip(*linep);
+        gchar *raw_orig; /* 原始行（含首尾空白），用于写回 */
+        gsize lead = 0;
+        char *line;
         char *content;
         char *space;
         char *key, *value;
         gboolean commented = FALSE;
 
+        raw_orig = g_strdup(*linep);
+        while ((*linep)[lead] == ' ' || (*linep)[lead] == '\t')
+            lead++;
+        line = g_strstrip(*linep);
+
         if (*line == '\0')
+        {
+            g_free(raw_orig);
             continue;
+        }
 
         if (line[0] == '#')
         {
@@ -75,7 +86,10 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
                 p++;
             content = g_strstrip(p);
             if (*content == '\0')
+            {
+                g_free(raw_orig);
                 continue;
+            }
 
             /* 被注释的配置：关键字 + 单 token 参数（如 #Port 22）。
              * 含非 ASCII（如中文说明）一律视为说明文字，避免误判 */
@@ -95,6 +109,7 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
                     /* 说明文字：记录为「上方最近一条」注释 */
                     g_free(pending_comment);
                     pending_comment = g_strdup(content);
+                    g_free(raw_orig);
                     continue;
                 }
             }
@@ -103,6 +118,7 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
                 /* 说明文字 */
                 g_free(pending_comment);
                 pending_comment = g_strdup(content);
+                g_free(raw_orig);
                 continue;
             }
         }
@@ -116,7 +132,10 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
         if (space == NULL)
             space = strchr(content, '\t');
         if (space == NULL)
+        {
+            g_free(raw_orig);
             continue;
+        }
 
         *space = '\0';
         key = g_strstrip(content);
@@ -124,13 +143,24 @@ lr_parse_keyword(const char *content, gsize length, LrConfigFile *file)
         /* 关键字不应含空白：若含说明分隔异常（如多值配置被误切），跳过 */
         if (*key == '\0' || *value == '\0' || strchr(key, ' ') != NULL ||
             strchr(key, '\t') != NULL)
+        {
+            g_free(raw_orig);
             continue;
+        }
 
         {
             char *norm = collapse_whitespace(value);
             LrConfigItem *item = lr_config_item_new(
                 key, norm, lr_value_detect_type(norm), NULL, pending_comment);
             item->enabled = !commented;
+
+            /* 写回定位信息（value 指向去空白后的行缓冲区内部；
+             * 偏移加上行首空白即换算到原始行） */
+            item->raw_line = raw_orig;
+            item->line_index = line_index;
+            item->value_off = lead + (gsize)(value - *linep);
+            item->raw_value = g_strdup(value);
+
             g_ptr_array_add(file->items, item);
             g_free(norm);
         }

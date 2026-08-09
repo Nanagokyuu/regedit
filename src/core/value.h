@@ -28,6 +28,16 @@ typedef struct
     char *section;    /* 所属节，无节为 NULL */
     char *comment;    /* 备注（注释内容），可为 NULL */
     gboolean enabled; /* 是否启用（被注释的配置为 FALSE） */
+
+    /* 写回支持（仅行式解析器填充；树形/新建项为 NULL / 0）：
+     *   raw_line   —— 原始行文本（不含换行符）
+     *   line_index —— 该行在文件按 \n 拆分后的行数组中的下标
+     *   value_off  —— 原始值（raw_value）在 raw_line 中的起始字节偏移
+     *   raw_value  —— 原始值文本（分隔符后至行尾、去首尾空白，含引号与行内注释） */
+    char *raw_line;
+    guint line_index;
+    gsize value_off;
+    char *raw_value;
 } LrConfigItem;
 
 /* 一个已解析的配置文件（类比一个注册表键下的值集合） */
