@@ -7,6 +7,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* 每个文件最多保留的备份份数（数字轮转：.bak 最新 → .bak.N-1 最旧） */
+#define LR_MAX_BACKUPS 3
+
 /* ---------- 单行重建 ---------- */
 
 /* 从 raw_value 中分离「值本体 + 行内注释后缀」（保留注释原文及其前导空白）。
@@ -248,6 +251,25 @@ lr_backup_path(const char *path)
     return out;
 }
 
+/* 保存新备份前轮转旧备份：.bak.N-2 → .bak.N-1 … .bak → .bak.1，
+ * 超出 LR_MAX_BACKUPS 份的最旧一份被覆盖淘汰；源不存在时忽略错误 */
+static void
+rotate_backups(const char *bak)
+{
+    gint i;
+
+    for (i = LR_MAX_BACKUPS - 1; i >= 1; i--)
+    {
+        gchar *from = (i == 1) ? g_strdup(bak)
+                               : g_strdup_printf("%s.%d", bak, i - 1);
+        gchar *to = g_strdup_printf("%s.%d", bak, i);
+
+        g_rename(from, to);
+        g_free(from);
+        g_free(to);
+    }
+}
+
 /* 经 osascript 管理员授权写入：内容先落临时文件，授权命令仅做原位覆盖 */
 static gboolean
 write_as_admin(const char *path, const char *content, GError **err)
@@ -353,6 +375,7 @@ lr_write_config_file(const char *path, const char *content, GError **err)
             gchar *bak = lr_backup_path(path);
             gchar *bak_dir = g_path_get_dirname(bak);
             g_mkdir_with_parents(bak_dir, 0700);
+            rotate_backups(bak);
             g_file_set_contents(bak, old, (gssize)old_len, &be);
             g_clear_error(&be);
             g_free(bak_dir);

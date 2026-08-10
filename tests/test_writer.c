@@ -338,11 +338,56 @@ void test_writer(void)
             g_free(bak);
         }
 
+        /* 轮转：再连续保存 3 次后，保留最近 3 份、最旧淘汰 */
+        {
+            gchar *bak = lr_backup_path(path);
+            gchar *b1 = g_strdup_printf("%s.1", bak);
+            gchar *b2 = g_strdup_printf("%s.2", bak);
+            gchar *b3 = g_strdup_printf("%s.3", bak);
+            gchar *buf = NULL;
+
+            TEST_ASSERT(lr_write_config_file(path, "A = 3\n", &err));
+            g_clear_error(&err);
+            TEST_ASSERT(lr_write_config_file(path, "A = 4\n", &err));
+            g_clear_error(&err);
+            TEST_ASSERT(lr_write_config_file(path, "A = 5\n", &err));
+            g_clear_error(&err);
+
+            TEST_ASSERT(g_file_get_contents(bak, &buf, NULL, &err));
+            g_clear_error(&err);
+            TEST_ASSERT_STR_EQ(buf, "A = 4\n");
+            g_free(buf);
+
+            TEST_ASSERT(g_file_get_contents(b1, &buf, NULL, &err));
+            g_clear_error(&err);
+            TEST_ASSERT_STR_EQ(buf, "A = 3\n");
+            g_free(buf);
+
+            TEST_ASSERT(g_file_get_contents(b2, &buf, NULL, &err));
+            g_clear_error(&err);
+            TEST_ASSERT_STR_EQ(buf, "A = 2\n");
+            g_free(buf);
+
+            /* 最多 3 份：第 4 份不存在 */
+            TEST_ASSERT(!g_file_test(b3, G_FILE_TEST_EXISTS));
+
+            g_free(b3);
+            g_free(b2);
+            g_free(b1);
+            g_free(bak);
+        }
+
         /* 清理（含统一备份目录中的文件） */
         {
             gchar *bak = lr_backup_path(path);
             gchar *bak_dir = g_path_get_dirname(bak);
+            gchar *b1 = g_strdup_printf("%s.1", bak);
+            gchar *b2 = g_strdup_printf("%s.2", bak);
+            g_unlink(b2);
+            g_unlink(b1);
             g_unlink(bak);
+            g_free(b2);
+            g_free(b1);
             g_rmdir(bak_dir);
             g_free(bak_dir);
             g_free(bak);

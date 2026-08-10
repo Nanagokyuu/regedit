@@ -4,6 +4,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <gio/gio.h>
+#include <sys/sysctl.h>
 
 /* 从 NSImage 生成指定尺寸的 GdkPixbuf（2x 渲染再缩放，Retina 清晰） */
 static GdkPixbuf *
@@ -71,20 +72,125 @@ lr_native_document_icon(gint size)
     return pixbuf_from_nsimage(image, size);
 }
 
-GdkPixbuf *
-lr_native_computer_icon(gint size)
+/* 家族 → 候选图标名（按优先级；不同系统版本存在性不同，
+ * 新系统多为带年代/颜色后缀的型号图标，旧系统有家族通用名）。
+ * 取实际存在的第一个，全部缺失返回 NULL（调用方回退通用电脑图标） */
+static const char *
+pick_family_icns(const char *const candidates[3])
 {
-    NSImage *image = [NSImage imageNamed:NSImageNameComputer];
-    return pixbuf_from_nsimage(image, size);
+    guint i;
+
+    for (i = 0; candidates[i] != NULL; i++)
+    {
+        gchar *path = g_build_filename(
+            "/System/Library/CoreServices/CoreTypes.bundle",
+            "Contents", "Resources", candidates[i], NULL);
+        gboolean ok = g_file_test(path, G_FILE_TEST_EXISTS);
+        g_free(path);
+        if (ok)
+            return candidates[i];
+    }
+    return NULL;
 }
 
 GdkPixbuf *
-lr_native_imac_icon(gint size)
+lr_native_machine_icon(gint size)
 {
-    /* iMac 图标：用于「计算机」根节点，更贴近 Windows「此电脑」的形态。
-     * 新版 SDK 已移除 NSImageNameIMac 常量，按文档约定用字符串名
-     * （常量名去掉 ImageName 前缀）运行时解析，失败回退通用电脑图标 */
-    NSImage *image = [NSImage imageNamed:@"NSiMac"];
+    char model[64] = {0};
+    size_t len = sizeof(model);
+    static const struct { const char *prefix; const char *cands[3]; } fam[] = {
+        { "MacBookPro", { "com.apple.macbookpro-16-2021-space-gray.icns",
+                          "com.apple.macbookpro.icns", NULL } },
+        { "MacBookAir", { "com.apple.macbookair.icns", NULL, NULL } },
+        { "MacBook",    { "com.apple.macbook.icns", NULL, NULL } },
+        { "iMac",       { "com.apple.imac-2021-silver.icns",
+                          "com.apple.imac.icns", NULL } },
+        { "Macmini",    { "com.apple.macmini.icns", NULL, NULL } },
+        { "MacPro",     { "com.apple.macpro.icns", NULL, NULL } },
+        { "MacStudio",  { "com.apple.macstudio.icns", NULL, NULL } },
+    };
+    /* Apple Silicon 型号标识（MacNN,N，无家族前缀）→ 家族；
+     * 未收录的新型号回退通用电脑图标 */
+    static const struct { const char *id; const char *family; } sil[] = {
+        { "Mac13,1",  "MacBookPro" },
+        { "Mac14,2",  "MacBookAir" },
+        { "Mac14,3",  "MacBookPro" },
+        { "Mac14,5",  "MacBookPro" },
+        { "Mac14,7",  "MacBookAir" },
+        { "Mac14,8",  "MacBookPro" },
+        { "Mac14,9",  "MacBookAir" },
+        { "Mac14,10", "MacBookAir" },
+        { "Mac14,15", "MacBookAir" },
+        { "Mac15,1",  "MacBookPro" },
+        { "Mac15,2",  "MacBookAir" },
+        { "Mac15,3",  "MacBookPro" },
+        { "Mac15,4",  "MacBookAir" },
+        { "Mac15,5",  "MacBookPro" },
+        { "Mac15,6",  "MacBookPro" },
+        { "Mac15,7",  "MacBookPro" },
+        { "Mac15,8",  "iMac" },
+        { "Mac15,9",  "iMac" },
+        { "Mac15,10", "iMac" },
+        { "Mac15,11", "MacBookPro" },
+        { "Mac15,12", "MacBookPro" },
+        { "Mac15,13", "MacBookPro" },
+        { "Mac16,1",  "MacBookPro" },
+        { "Mac16,2",  "MacBookPro" },
+        { "Mac16,3",  "MacBookPro" },
+        { "Mac16,4",  "MacBookPro" },
+        { "Mac16,5",  "MacBookAir" },
+        { "Mac16,6",  "MacBookAir" },
+        { "Mac16,7",  "MacBookPro" },
+        { "Mac16,8",  "MacBookPro" },
+        { "Mac16,9",  "MacBookAir" },
+        { "Mac16,10", "MacBookAir" },
+    };
+    const char *icns = NULL;
+    NSImage *image = nil;
+    guint i;
+
+    if (sysctlbyname("hw.model", model, &len, NULL, 0) == 0)
+    {
+        const char *family = NULL;
+
+        for (i = 0; i < G_N_ELEMENTS(fam); i++)
+        {
+            if (g_str_has_prefix(model, fam[i].prefix))
+            {
+                family = fam[i].prefix;
+                break;
+            }
+        }
+        if (family == NULL)
+        {
+            for (i = 0; i < G_N_ELEMENTS(sil); i++)
+            {
+                if (g_strcmp0(model, sil[i].id) == 0)
+                {
+                    family = sil[i].family;
+                    break;
+                }
+            }
+        }
+        for (i = 0; family != NULL && i < G_N_ELEMENTS(fam); i++)
+        {
+            if (g_strcmp0(family, fam[i].prefix) == 0)
+            {
+                icns = pick_family_icns(fam[i].cands);
+                break;
+            }
+        }
+    }
+
+    if (icns != NULL)
+    {
+        gchar *path = g_build_filename(
+            "/System/Library/CoreServices/CoreTypes.bundle",
+            "Contents", "Resources", icns, NULL);
+        image = [[[NSImage alloc] initWithContentsOfFile:
+                     [NSString stringWithUTF8String:path]] autorelease];
+        g_free(path);
+    }
     if (image == nil)
         image = [NSImage imageNamed:NSImageNameComputer];
     return pixbuf_from_nsimage(image, size);

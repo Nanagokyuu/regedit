@@ -520,7 +520,7 @@ lr_tree_pane_new(void)
     self->icon_other = self->icon_config != NULL
                            ? g_object_ref(self->icon_config)
                            : NULL;
-    self->icon_computer = lr_native_imac_icon(16);
+    self->icon_computer = lr_native_machine_icon(16);
     if (self->icon_computer == NULL)
         self->icon_computer = load_icon("computer", 16);
 
