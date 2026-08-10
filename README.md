@@ -3,7 +3,7 @@
 > **原作者**：[heyManNice](https://github.com/heyManNice) · **原项目**：[heyManNice/regedit](https://github.com/heyManNice/regedit)（Linux 版 regedit，GPLv3）
 > 本项目是该项目的 **macOS 移植版**，继续遵循 **GPLv3** 开源协议（详见 [LICENSE](LICENSE)）。
 
-> macOS 版 regedit —— 用 **C + GTK3**（原生 Quartz 后端）编写，在视觉与交互上模仿 Windows 注册表编辑器（`regedit.exe`）的**系统配置文件浏览器**。
+> macOS 版 regedit —— 用 **C + Objective-C + GTK3**（原生 Quartz 后端）编写，在视觉与交互上模仿 Windows 注册表编辑器（`regedit.exe`）的**系统配置文件浏览器**；Objective-C 用于获取 macOS 原生系统资源（强调色、系统图标、原生菜单栏）。
 
 本项目把 Windows `regedit` 的经典交互「左侧注册表树 + 右侧键值列表」映射到 macOS 世界：
 
@@ -35,9 +35,9 @@
 - 📖 **man 说明面板**：选中配置项时，底部面板查询 `man 5 <配置文件>` 并只显示该配置项的说明段落（如 `man 5 ssh_config`）；未选中时面板自动隐藏。
 - 🔷 **INI 节可展开**：带分节（`[xxx]`）的格式将每个节显示为可展开的父行（`[节名]`），点击展开/收起该节下的配置项；无节的格式（键值对等）保持平铺列表。
 - 📝 **文本兜底**：不支持的格式、以及以 shebang（`#!`）开头的脚本，均以纯文本视图打开。
-- ✏️ **编辑与写回**：直接在表格中修改「数据」列或切换「启用」列（被注释的配置去掉 `#` 即启用），通过 **编辑 → 保存修改**（`⌘S`）写回文件，保留原行的缩进、引号与行内注释。写入前自动备份原文件到**统一备份目录**（`~/Library/Application Support/macos-regedit/backups/` 下按原路径镜像）。权限不足（如 `/etc` 下文件）时自动弹出 macOS 管理员授权对话框提权写入（仅限三个配置根目录内的普通文件）。
+- ✏️ **编辑与写回**：直接在表格中修改「数据」列或切换「启用」列（被注释的配置去掉 `#` 即启用），通过 **编辑 → 保存修改**（`⌘S`）写回文件，保留原行的缩进、引号与行内注释。写入前自动备份原文件到**统一备份目录**（`~/Library/Application Support/macos-regedit/backups/` 下按原路径镜像），每个文件**保留最近 3 份**（`.bak` 最新 → `.bak.1` → `.bak.2` 最旧，数字轮转自动淘汰）。权限不足（如 `/etc` 下文件）时自动弹出 macOS 管理员授权对话框提权写入（仅限三个配置根目录内的普通文件）。
 - 🎨 **色调跟随系统**：选中行、按钮、菜单高亮、勾选框、开关等主视觉元素的强调色**实时**跟随 macOS 系统强调色（系统设置中修改后即时生效，无需重启）。
-- 🗂️ **macOS 原生图标**：左侧树使用与 Finder 一致的**系统原生图标**——蓝色文件夹、文档图标，「计算机」根节点用 iMac 图标（`NSWorkspace`/`NSImage` 直接获取，Retina 清晰）。
+- 🗂️ **macOS 原生图标**：左侧树使用与 Finder 一致的**系统原生图标**——蓝色文件夹、文档图标；「计算机」根节点按**本机硬件型号**显示对应机型图标（读 `hw.model` 从系统图标库 `CoreTypes.bundle` 匹配，如 MacBook Pro / Mac mini，未知机型回退通用电脑图标；`NSWorkspace`/`NSImage` 直接获取，Retina 清晰）。
 - 🍎 **原生菜单栏**：macOS 系统菜单栏（屏幕顶部）提供 文件/编辑/查看/收藏夹/帮助 全部选项（含动态收藏夹列表），与应用内菜单栏共存，兼顾两种使用习惯。
 - 🌲 **JSON / XML 树形视图**：JSON 内容（对象/数组/数字/字符串/布尔/空值类型区分，数组元素带 `[下标]` 索引）与 XML 内容（容器元素可展开，叶子元素为配置项，属性以 `@名` 展示）都以可展开的树形列表展示——**XML plist 即由此呈现**。
 - 🚀 **命令行打开文件**：`macos-regedit /path/to/file` 启动后直接定位到该文件并展示（树中自动逐级展开选中）。
@@ -177,7 +177,8 @@ meson test -C builddir
 macos-regedit/
 ├── meson.build              # Meson 构建定义（含单元测试）
 ├── scripts/
-│   └── package-macos.sh     # 打包生成 macos-regedit.app
+│   ├── package-macos.sh           # 打包生成 .app 与 .dmg（Developer ID 签名 + 公证）
+│   └── macos-regedit.entitlements # 签名 entitlements（Hardened Runtime）
 ├── icons/
 │   └── AppIcon.icns         # 应用图标
 ├── src/
@@ -189,13 +190,14 @@ macos-regedit/
 │   │   ├── value_pane.c/h   # 右侧配置项表格 + 文本兜底 + man 说明面板（含结果缓存）
 │   │   ├── window_state.c/h # 窗口几何与上次路径的会话状态保存/恢复
 │   │   ├── accent.m/h       # 界面强调色实时跟随 macOS 系统主色调（GTK CSS）
-│   │   ├── native.m/h       # macOS 原生图标（NSWorkspace/NSImage → GdkPixbuf）
+│   │   ├── native.m/h       # macOS 原生图标（NSWorkspace/NSImage → GdkPixbuf，含本机机型图标）
 │   │   └── menubar.m/h      # macOS 系统菜单栏（与应用内菜单共存）
 │   ├── core/
 │   │   ├── scanner.c/h      # 目录扫描（含超大/非文本/空目录过滤）
 │   │   ├── roots.c/h        # 注册表根键 → macOS 配置目录映射
 │   │   ├── format.c/h       # 格式注册表式识别与分发（driver 模式，内容嗅探）
 │   │   ├── value.c/h        # 配置项模型与类型识别（含启用标记）
+│   │   ├── writer.c/h       # 编辑写回：整文件渲染、统一目录备份（3 份轮转）、sudo 提权
 │   │   └── parsers/
 │   │       ├── common.c/h   # 节 + 键值对共享解析逻辑（注释「上方最近一条」）
 │   │       ├── ini.c/h      # INI 解析器
@@ -204,7 +206,7 @@ macos-regedit/
 │   │       ├── json.c/h     # JSON 解析器（json-glib，树形展示）
 │   │       └── xml.c/h      # XML 解析器（GMarkup，元素树 + 属性，含 plist）
 ├── testdata/             # 各格式真实示例文件（单元测试 + 手动 GUI 验证）
-└── tests/                # 单元测试（类型识别 / 解析器 / 目录扫描过滤）
+└── tests/                # 单元测试（类型识别 / 解析器 / 目录扫描 / 写回与备份轮转）
 ```
 
 ---
@@ -220,9 +222,11 @@ macos-regedit/
 - [x] v0.3：macOS 移植（路径映射 / man 兼容 / 状态持久化）与 `.app` 打包
 - [ ] v0.3：搜索 / 过滤、类型强制显示
 - [x] v0.4：编辑配置并**写回文件**（自动备份、安全校验），支持 **sudo 提权**（osascript 管理员授权）
-- [x] v0.4：界面强调色跟随 macOS 系统主色调
+- [x] v0.4：备份保留最近 **3 份**（`.bak`/`.bak.1`/`.bak.2` 数字轮转，最旧自动淘汰）
+- [x] v0.4：界面强调色跟随 macOS 系统主色调（实时生效）；macOS 原生菜单栏（与应用内菜单共存）
+- [x] v0.4：「计算机」根节点显示**本机机型图标**（按硬件型号匹配系统图标库）
 - [ ] v0.5：`TOML` 结构化格式支持
-- [ ] v0.6：对比 / 导出 / 备份等增强工具
+- [ ] v0.6：对比 / 导出等增强工具
 
 ---
 
